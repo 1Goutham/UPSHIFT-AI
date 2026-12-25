@@ -166,7 +166,8 @@ export async function runBrowser(url: string): Promise<BrowserRun> {
       page.on("pageerror", (err) => run.pageErrors.push(err.message.slice(0, 300)));
       page.on("requestfailed", (req) => {
         const f = req.failure()?.errorText ?? "failed";
-        if (!f.includes("BLOCKED_BY_CLIENT")) run.failedRequests.push(`${req.method()} ${req.url().slice(0, 160)} (${f})`);
+        // (ERR_ABORTED is the page or browser cancelling its own request, e.g. a link prefetch: not a failure)
+        if (!/BLOCKED_BY_CLIENT|ERR_ABORTED/.test(f)) run.failedRequests.push(`${req.method()} ${req.url().slice(0, 160)} (${f})`);
       });
       page.on("response", (res) => {
         if (res.status() >= 400) run.failedRequests.push(`${res.request().method()} ${res.url().slice(0, 160)} -> ${res.status()}`);

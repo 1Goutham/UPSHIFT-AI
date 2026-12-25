@@ -334,7 +334,7 @@ async function availableModel(missing: string): Promise<string | null> {
 // Models that turn out not to accept the setting are remembered and asked without it.
 const noEffort = new Set<string>();
 const effortFor = (req: { speed?: "fast"; effort?: string }, model: string) =>
-  /gpt-oss/.test(model) && !noEffort.has(model) ? (req.speed === "fast" || req.effort !== "high" ? "low" : "medium") :
+  /gpt-oss/.test(model) && !noEffort.has(model) ? (req.effort === "low" ? "low" : "medium") :
   /^grok-4\.([3-9]|\d\d)/.test(model) && !/reasoning/.test(model) && !noEffort.has(model) ? (req.speed === "fast" ? "none" : req.effort === "high" ? "high" : "low") : undefined;
 
 async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model: string): Promise<RawResult> {

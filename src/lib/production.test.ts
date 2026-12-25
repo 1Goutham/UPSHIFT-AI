@@ -99,7 +99,7 @@ describe("API key", () => {
     });
     try {
       expect(providerStatus()).toMatchObject({ provider: "groq", model: "openai/gpt-oss-120b", vision: false });
-      const r = await generateStructured({ operation: "t", system: "s", userId: u.id, speed: "fast", schema: z.object({ a: z.string() }), onText: () => {}, content: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] });
+      const r = await generateStructured({ operation: "t", system: "s", userId: u.id, speed: "fast", effort: "low", schema: z.object({ a: z.string() }), onText: () => {}, content: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] });
       expect(r.data).toEqual({ a: "x" });
     } finally {
       __setProviderFetchForTests(undefined);
