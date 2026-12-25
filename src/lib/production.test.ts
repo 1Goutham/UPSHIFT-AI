@@ -67,6 +67,15 @@ describe("Grok models", () => {
     const calls = await run((_u, b) => (b?.reasoning_effort ? reply({ error: "Argument not supported: reasoning_effort" }, 400) : reply(ok)), { XAI_MODEL: "grok-4.5" });
     expect(calls.map((c) => c.effort)).toEqual(["none", undefined]);
   });
+  it("moves to another Groq model when the main one is at its limit", async () => {
+    const calls = await run(
+      (url, b) =>
+        url.endsWith("/models") ? reply({ data: [{ id: "whisper-large-v3" }, { id: "llama-3.3-70b-versatile" }, { id: "openai/gpt-oss-20b" }, { id: "openai/gpt-oss-120b" }] })
+        : b?.model === "llama-3.3-70b-versatile" ? reply(ok) : reply({ error: { message: "Rate limit reached. Please try again in 40s." } }, 429),
+      { XAI_API_KEY: "gsk_x" },
+    );
+    expect(calls.map((c) => c.model ?? c.url)).toEqual(["openai/gpt-oss-120b", "/models", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]);
+  });
   it("asks once more when an answer comes back garbled", async () => {
     let n = 0;
     const calls = await run(() => reply(++n === 1 ? { ...ok, choices: [{ finish_reason: "stop", message: { content: '{"a":"cut o' } }] } : ok));
@@ -99,7 +108,7 @@ describe("API key", () => {
       seen.push({ url: String(url), stream: !!b.stream, format: b.response_format.type, effort: b.reasoning_effort, content: b.messages[1].content });
       const no = (m: string) => new Response(JSON.stringify({ error: { message: m } }), { status: 400 });
       if (b.stream) return no("response_format json_schema does not support streaming");
-      if (b.response_format.type === "json_schema") return no("Failed to validate JSON");
+      if (b.response_format.type === "json_schema") return no("This model does not support response format json_schema");
       return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: '{"a":"x"}' } }] }), { status: 200 });
     });
     try {
