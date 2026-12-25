@@ -81,6 +81,12 @@ export async function getWorkspace(userId: string, projectId: string) {
     db.select({ id: schema.shares.id }).from(schema.shares).where(eq(schema.shares.projectId, projectId)).limit(1),
     db.select({ lastRunAt: schema.hooks.lastRunAt }).from(schema.hooks).where(eq(schema.hooks.projectId, projectId)).limit(1),
   ]);
+  // An audit whose server instance was stopped never reports back: don't show it as running forever.
+  for (const e of evaluations) {
+    if (e.status !== "running" || Date.now() - e.createdAt.getTime() < 6 * 60_000) continue;
+    Object.assign(e, { status: "failed", error: "The audit took too long and was stopped. Run it again.", completedAt: new Date() });
+    await db.update(schema.evaluations).set({ status: "failed", error: e.error, completedAt: e.completedAt }).where(and(eq(schema.evaluations.id, e.id), eq(schema.evaluations.status, "running")));
+  }
   const evalIds = evaluations.map((e) => e.id);
   const findings = evalIds.length
     ? await db.select().from(schema.findings).where(inArray(schema.findings.evaluationId, evalIds)).orderBy(asc(schema.findings.position))

@@ -1,0 +1,77 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { cleanDatabaseUrl } from "@/lib/db";
+import { safeNext } from "@/lib/auth/next-path";
+
+/** Conditions that only show up in the deployed app, each of which has broken it before. */
+
+describe("database URL", () => {
+  it("drops parameters Postgres refuses, like the ones in Neon's connection strings", () => {
+    expect(cleanDatabaseUrl("postgresql://u:p@ep-x-pooler.eu.aws.neon.tech/neondb?sslmode=require&channel_binding=require")).toBe("postgresql://u:p@ep-x-pooler.eu.aws.neon.tech/neondb?sslmode=require");
+    expect(cleanDatabaseUrl("postgres://h/db?channel_binding=require")).toBe("postgres://h/db");
+    expect(cleanDatabaseUrl(' "postgres://h/db" ')).toBe("postgres://h/db");
+  });
+});
+
+describe("return path after sign-in", () => {
+  it("only allows paths on this site", () => {
+    expect(safeNext("/extension/connect")).toBe("/extension/connect");
+    for (const bad of ["//evil.test", "https://evil.test", "/\\evil.test", "javascript:alert(1)", "", null, ["/app"]]) expect(safeNext(bad)).toBeNull();
+  });
+});
+
+describe("file storage without a Blob store", () => {
+  beforeEach(() => void (process.env.UPSHIFT_STORAGE = "database"));
+  afterEach(() => void delete process.env.UPSHIFT_STORAGE);
+  it("keeps files in the database, byte for byte", async () => {
+    const { deleteObject, getObject, putObject, storageBackend } = await import("@/lib/storage");
+    expect(storageBackend()).toBe("database");
+    const data = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7) % 256);
+    const key = await putObject(data, "jpg");
+    expect(Buffer.compare(await getObject(key), Buffer.from(data))).toBe(0);
+    await deleteObject(key);
+    await expect(getObject(key)).rejects.toThrow("not found");
+  });
+});
+
+describe("Grok models", () => {
+  const ok = { model: "m", choices: [{ finish_reason: "stop", message: { content: '{"a":"x"}' } }] };
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const run = async (handler: (url: string, body: { model: string; reasoning_effort?: string } | null) => Response, env: Record<string, string> = {}) => {
+    const saved = { ...process.env };
+    delete process.env.ANTHROPIC_API_KEY;
+    Object.assign(process.env, { XAI_API_KEY: "k" }, env);
+    const { __setProviderFetchForTests, generateStructured } = await import("@/lib/ai/provider");
+    const { getDb, schema } = await import("@/lib/db");
+    const [u] = await (await getDb()).insert(schema.users).values({ email: `p-${Math.random()}@x.test`, name: "p", passwordHash: "x" }).returning();
+    const calls: { url: string; model?: string; effort?: string }[] = [];
+    __setProviderFetchForTests(async (url, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push({ url: String(url).split("/v1")[1], model: body?.model, effort: body?.reasoning_effort });
+      return handler(String(url), body);
+    });
+    try {
+      await generateStructured({ operation: "t", system: "s", content: [{ type: "text", text: "x" }], schema: z.object({ a: z.string() }), userId: u.id, speed: "fast" });
+    } finally {
+      __setProviderFetchForTests(undefined);
+      process.env = saved;
+    }
+    return calls;
+  };
+
+  it("uses the current model without reasoning, even when an old name is configured", async () => {
+    expect(await run(() => reply(ok))).toEqual([{ url: "/chat/completions", model: "grok-4.3", effort: "none" }]);
+    expect((await run(() => reply(ok), { XAI_MODEL: "grok-4-fast", XAI_FAST_MODEL: "grok-4-fast-non-reasoning" }))[0]).toMatchObject({ model: "grok-4.3", effort: "none" });
+  });
+  it("asks again without the reasoning setting if a model refuses it", async () => {
+    const calls = await run((_u, b) => (b?.reasoning_effort ? reply({ error: "Argument not supported: reasoning_effort" }, 400) : reply(ok)), { XAI_MODEL: "grok-4.5" });
+    expect(calls.map((c) => c.effort)).toEqual(["none", undefined]);
+  });
+  it("switches to a model the key can use when the configured one is gone", async () => {
+    const calls = await run(
+      (url, b) => (url.endsWith("/models") ? reply({ data: [{ id: "grok-imagine-image" }, { id: "grok-5" }, { id: "grok-4.9" }, { id: "grok-5-code" }] }) : b?.model === "grok-5" ? reply(ok) : reply({ error: "The model grok-9 does not exist" }, 404)),
+      { XAI_MODEL: "grok-9" },
+    );
+    expect(calls.map((c) => c.model ?? c.url)).toEqual(["grok-9", "/models", "grok-5"]);
+  });
+});

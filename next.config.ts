@@ -23,7 +23,10 @@ const nextConfig: NextConfig = {
   // Files read at runtime by path (not imported) must be shipped with the functions.
   outputFileTracingIncludes: {
     "/**": ["./drizzle/**"],
+    // Every route that can start an audit needs the packed browser.
     "/api/projects/**": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/quick-audit": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/hooks/**": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
   async headers() {
     return [

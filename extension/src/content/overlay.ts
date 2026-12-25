@@ -86,6 +86,7 @@ export class Overlay {
     this.mode = s.mode;
     this.liveHints = s.liveHints;
     this.pos = await loadPos();
+    if (!this.alive) return; // retired while settings were loading
     document.documentElement.append(this.host);
     this.applyTheme();
     this.track();
@@ -321,7 +322,7 @@ export class Overlay {
   }
 
   private body(): Node[] {
-    if (!this.composer) return [h("p", { class: "title" }, "Click into the prompt box"), h("p", { class: "muted" }, "Then open UPSHIFT again.")];
+    if (!this.composer) return [h("p", { class: "title" }, "Click into the prompt box"), h("p", { class: "muted" }, "Then open Upshift again.")];
     switch (this.state.view) {
       case "loading": {
         // The refined prompt appears as it is written; the result view replaces it when it's complete and validated.
@@ -336,7 +337,7 @@ export class Overlay {
           h("p", { class: "title" }, "Couldn't refine"),
           h("p", { class: "muted", role: "alert" }, this.state.message),
           this.state.connect
-            ? h("button", { class: "primary", type: "button", onclick: () => chrome.runtime.sendMessage({ type: "open-options" } satisfies Msg) }, "Connect")
+            ? h("button", { class: "primary", type: "button", onclick: () => chrome.runtime.sendMessage({ type: "connect" } satisfies Msg) }, "Connect")
             : h("button", { class: "primary", type: "button", onclick: () => this.refine() }, "Try again"),
         ];
       case "result":
@@ -351,7 +352,7 @@ export class Overlay {
   /** Local, instant analysis (no network). */
   private analysis(withAction = false): Node[] {
     const text = this.prompt();
-    if (!text) return [h("p", { class: "title" }, "Write a prompt first"), h("p", { class: "muted" }, "UPSHIFT works on what's in the prompt box.")];
+    if (!text) return [h("p", { class: "title" }, "Write a prompt first"), h("p", { class: "muted" }, "Upshift works on what's in the prompt box.")];
     const gaps = lintPrompt(text);
     const out: Node[] = [
       h(

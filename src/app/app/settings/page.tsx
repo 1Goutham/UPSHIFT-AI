@@ -5,6 +5,7 @@ import { getDb, schema, dbDriver } from "@/lib/db";
 import { hasPricing, providerStatus } from "@/lib/ai/provider";
 import { DeleteAccount } from "@/components/delete-account";
 import { ChangePassword } from "@/components/change-password";
+import { Page } from "@/components/page";
 import { ExtensionSettings } from "@/components/extension-settings";
 import { storageBackend } from "@/lib/storage";
 
@@ -34,43 +35,40 @@ export default async function SettingsPage() {
   const total = [...byOp.values()].reduce((s, r) => s + r.cost, 0);
 
   const rows: [string, string, boolean | null][] = [
-    ["AI provider", p.configured ? `${p.label} · ${p.model}` : "Not configured", p.configured],
+    ["AI provider", p.configured ? `${p.label}, ${p.model}` : "Not configured", p.configured],
     ...(p.provider === "anthropic" ? ([["Refusal fallback", p.fallbacks ? "Server-side fallback enabled" : "Off", null]] as [string, string, boolean | null][]) : []),
     ["Database", dbDriver() === "postgres" ? "PostgreSQL" : "Embedded (single instance)", dbDriver() === "postgres"],
     ["Browser checks", process.env.UPSHIFT_BROWSER === "off" ? "Off" : "Headless Chromium", process.env.UPSHIFT_BROWSER !== "off"],
-    ["File storage", storageBackend() === "blob" ? "Vercel Blob (private)" : "Local disk", storageBackend() === "blob" || !process.env.VERCEL],
+    ["File storage", { blob: "Vercel Blob (private)", database: "Database (private)", disk: "Local disk" }[storageBackend()], true],
   ];
 
   return (
-    <main className="mx-auto max-w-3xl space-y-12 px-5 py-8 md:px-10 md:py-10">
-      <div>
-        <h1 className="font-mono text-2xl">
-          <span className="text-ink-3">[</span> Settings <span className="text-ink-3">]</span>
-        </h1>
-      </div>
-
+    <Page title="Settings">
+      <div className="max-w-3xl space-y-14">
+      {!user.isGuest ? (
+        <section id="extension">
+          <h2 className="mb-4 text-lg">Browser extension</h2>
+          <ExtensionSettings />
+        </section>
+      ) : null}
       <section>
-        <h2 className="eyebrow mb-3">Configuration</h2>
-        <dl className="divide-y divide-line border-y border-line">
-          {rows.map(([k, v, ok]) => (
-            <div key={k} className="grid grid-cols-[140px_1fr] gap-3 py-2.5 text-sm sm:grid-cols-[180px_1fr]">
-              <dt className="text-ink-3">{k}</dt>
-              <dd className="flex items-start gap-2 text-ink">
-                {ok !== null ? <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-pass" : "border border-dashed border-ink-3"}`} aria-hidden /> : null}
-                {v}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {!p.configured ? (
-          <p className="mt-3 text-xs leading-relaxed text-ink-3">
-            Set <code className="font-mono text-ink-2">XAI_API_KEY</code> on the server to enable model features.
-          </p>
+        <h2 className="mb-4 text-lg">Account</h2>
+        {user.isGuest ? (
+          <Link href="/signup" className="btn btn-accent btn-sm">
+            Create an account to keep your audits
+          </Link>
+        ) : (
+          <ChangePassword />
+        )}
+        <p className="mt-8 text-xs text-ink-3">Your projects and files are private. Material you analyse is sent to the model provider for that request.</p>
+        {!user.isGuest ? (
+          <div className="mt-4">
+            <DeleteAccount email={user.email} />
+          </div>
         ) : null}
       </section>
-
       <section>
-        <h2 className="eyebrow mb-1">Usage · 30 days</h2>
+        <h2 className="mb-4 text-lg">AI usage, last 30 days</h2>
         <p className="mb-3 text-xs text-ink-3" title="Estimated from list prices. “—” means no price is configured (XAI_PRICE_INPUT / XAI_PRICE_OUTPUT).">Estimates</p>
         {usage.length ? (
           <div className="overflow-x-auto">
@@ -112,30 +110,26 @@ export default async function SettingsPage() {
           <p className="text-sm text-ink-3">No model calls yet.</p>
         )}
       </section>
-
-      {!user.isGuest ? (
-        <section id="extension">
-          <h2 className="eyebrow mb-3">Browser extension</h2>
-          <ExtensionSettings />
-        </section>
-      ) : null}
-
       <section>
-        <h2 className="eyebrow mb-3">Account</h2>
-        {user.isGuest ? (
-          <Link href="/signup" className="btn btn-accent btn-sm">
-            Create an account to keep your audits
-          </Link>
-        ) : (
-          <ChangePassword />
-        )}
-        <p className="mt-8 text-xs text-ink-3">Your projects and files are private. Material you analyse is sent to the model provider for that request.</p>
-        {!user.isGuest ? (
-          <div className="mt-4">
-            <DeleteAccount email={user.email} />
-          </div>
+        <h2 className="mb-4 text-lg">System</h2>
+        <dl className="divide-y divide-line border-y border-line">
+          {rows.map(([k, v, ok]) => (
+            <div key={k} className="grid grid-cols-[140px_1fr] gap-3 py-2.5 text-sm sm:grid-cols-[180px_1fr]">
+              <dt className="text-ink-3">{k}</dt>
+              <dd className="flex items-start gap-2 text-ink">
+                {ok !== null ? <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-pass" : "border border-dashed border-ink-3"}`} aria-hidden /> : null}
+                {v}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {!p.configured ? (
+          <p className="mt-3 text-xs leading-relaxed text-ink-3">
+            Set <code className="font-mono text-ink-2">XAI_API_KEY</code> on the server to enable model features.
+          </p>
         ) : null}
       </section>
-    </main>
+      </div>
+    </Page>
   );
 }

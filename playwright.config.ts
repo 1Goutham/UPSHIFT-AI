@@ -7,7 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = 3200;
 export default defineConfig({
   testDir: "./e2e",
-  testIgnore: ["extension/**"],
+  testIgnore: ["extension/**", "production.spec.ts"],
   timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
@@ -31,7 +31,8 @@ export default defineConfig({
       reuseExistingServer: true,
       env: {
         PGLITE_DIR: ".data/e2e-pglite",
-        UPSHIFT_STORAGE_DIR: ".data/e2e-uploads",
+        // Same storage as a deployment with no Blob store connected.
+        UPSHIFT_STORAGE: "database",
         UPSHIFT_ALLOW_PRIVATE_URLS: "true",
         UPSHIFT_CHROMIUM_NO_SANDBOX: process.env.UPSHIFT_CHROMIUM_NO_SANDBOX ?? "",
         UPSHIFT_CHROMIUM_PATH: process.env.UPSHIFT_CHROMIUM_PATH ?? "",

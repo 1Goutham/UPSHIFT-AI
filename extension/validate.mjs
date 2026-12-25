@@ -13,10 +13,16 @@ if (m.manifest_version !== 3) errors.push("manifest_version must be 3");
 const allowedPerms = new Set(["storage", "scripting"]);
 for (const p of m.permissions ?? []) if (!allowedPerms.has(p)) errors.push(`unexpected permission: ${p}`);
 const hosts = new Set(["https://chatgpt.com/*", "https://chat.openai.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://grok.com/*"]);
-for (const cs of m.content_scripts ?? []) for (const u of cs.matches) if (!hosts.has(u)) errors.push(`content script on unexpected site: ${u}`);
-// Required host access is limited to the same five sites the content script runs on.
+for (const cs of m.content_scripts ?? [])
+  for (const u of cs.matches) {
+    // connect.js may run on one page of the Upshift app and nowhere else.
+    if (cs.js.includes("connect.js") ? !/^https?:\/\/[^/*]+\/extension\/connect\*$/.test(u) : !hosts.has(u)) errors.push(`content script on unexpected site: ${u}`);
+  }
+const appHost = (m.content_scripts ?? []).find((c) => c.js.includes("connect.js"))?.matches[0].replace("extension/connect*", "*");
+if (!appHost) errors.push("connect.js is not registered");
+// Required host access: the five AI sites and the Upshift app.
 for (const u of m.host_permissions ?? []) {
-  if (hosts.has(u)) continue;
+  if (hosts.has(u) || (u === appHost && u.startsWith("https://"))) continue;
   if (/^http:\/\/(localhost|127\.0\.0\.1)\/\*$/.test(u)) {
     if (!process.env.ALLOW_DEV_HOSTS) errors.push(`dev host permission in a production build: ${u}`);
   } else errors.push(`required host permission not allowed: ${u}`);
@@ -30,7 +36,7 @@ for (const f of files) {
     errors.push(`missing file: ${f}`);
   }
 }
-for (const f of ["content.js", "background.js", "popup.js"]) {
+for (const f of ["content.js", "connect.js", "background.js", "popup.js"]) {
   const src = await fs.readFile(path.join(dist, f), "utf8");
   if (/\binnerHTML\s*=|outerHTML\s*=|insertAdjacentHTML\(/.test(src)) errors.push(`${f}: HTML injection API used`);
   if (/\beval\(|new Function\(/.test(src)) errors.push(`${f}: dynamic code evaluation`);

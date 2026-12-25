@@ -58,7 +58,7 @@ test("not connected: analysis works locally, refine asks to connect", async () =
   await expect(panel(page)).toContainText(/\d+ things? to clarify/);
   await expect(panel(page).locator(".plat")).toHaveText("ChatGPT");
   await panel(page).getByRole("button", { name: "Refine", exact: true }).click();
-  await expect(panel(page)).toContainText("Connect UPSHIFT to refine.");
+  await expect(panel(page)).toContainText("Connect Upshift to refine.");
   await page.close();
 });
 
@@ -66,6 +66,7 @@ test("connect in the popup, then refine, replace and undo on ChatGPT", async () 
   const id = await extensionId();
   const popup = await ctx.newPage();
   await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.getByRole("button", { name: "Use a token" }).click();
   await popup.getByLabel("UPSHIFT server").fill(SERVER);
   await popup.getByLabel("Extension token").fill(token);
   await popup.getByRole("button", { name: "Connect" }).click();
@@ -289,13 +290,49 @@ test("web Prompt Lab uses the same engine", async () => {
   const page = await ctx.newPage();
   await page.goto(`${SERVER}/app/refine`);
   await page.getByLabel("Prompt").fill("Build me a cool dashboard for my team");
-  await expect(page.getByText(/Vague in \d+ areas?/)).toBeVisible();
+  await expect(page.getByText(/\d+ things? to clarify/)).toBeVisible();
   await page.getByRole("radio", { name: "deep" }).click();
   await page.getByRole("button", { name: "Refine" }).click();
-  await expect(page.getByText(/kept \d+\/\d+ key terms/)).toBeVisible();
+  await expect(page.getByText("Intent kept")).toBeVisible();
   await expect(page.locator(".prompt-out").first()).toContainText("high-contrast dashboard");
   await page.getByRole("tab", { name: "Changes" }).click();
   await expect(page.locator(".prompt-out .line-through").first()).toContainText("cool");
   await page.screenshot({ path: "test-results/shots/web-refine.png", fullPage: true });
+  await page.close();
+});
+
+test("one-click connect: sign in, and the extension connects itself without a token to copy", async () => {
+  const id = await extensionId();
+  const popup = await ctx.newPage();
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  // Start disconnected, pointing at the test server.
+  await popup.evaluate(async (server) => {
+    await chrome.storage.local.remove("token");
+    await chrome.storage.sync.set({ serverUrl: server });
+  }, SERVER);
+  await popup.reload();
+  await expect(popup.getByRole("button", { name: "Sign in to connect" })).toBeVisible();
+
+  // Signed out: the page asks for a sign-in first, then comes back and finishes.
+  const page = await ctx.newPage();
+  await page.request.post(`${SERVER}/api/auth/logout`, { headers: { origin: SERVER } });
+  await page.goto(`${SERVER}/extension/connect`);
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await page.getByLabel("Name").fill("One Click");
+  await page.getByLabel("Email").fill(`oc-${Date.now()}@example.com`);
+  await page.getByLabel("Password").fill("correct-horse-battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: "test-results/shots/ext-connected.png" });
+
+  // The open popup notices by itself, and refining works.
+  await expect(popup.getByText("One Click")).toBeVisible();
+  await popup.close();
+  await page.goto("https://grok.com/");
+  await page.locator("textarea").fill("write a cool poem");
+  await fab(page).click();
+  await panel(page).getByRole("button", { name: "Refine", exact: true }).click();
+  await expect(panel(page).locator(".out")).toContainText("high-contrast poem");
   await page.close();
 });

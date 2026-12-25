@@ -15,31 +15,34 @@ const out = path.join(here, dev ? "dist-dev" : "dist");
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(path.join(out, "icons"), { recursive: true });
 
+const SERVER =
+  process.env.UPSHIFT_SERVER_URL ||
+  // On Vercel the production URL is known at build time; otherwise the hosted app (dev builds: local server).
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : dev ? "http://localhost:3000" : "https://upshift-ai.vercel.app");
 const common = {
   bundle: true,
   minify: !dev,
   sourcemap: dev ? "inline" : false,
   target: ["chrome116"],
   legalComments: "none",
-  // On Vercel the production URL is known at build time; otherwise the hosted app (dev builds: local server).
-  define: {
-    __DEV__: JSON.stringify(dev),
-    __DEFAULT_SERVER__: JSON.stringify(
-      process.env.UPSHIFT_SERVER_URL ||
-        (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : dev ? "http://localhost:3000" : "https://upshift-ai.vercel.app"),
-    ),
-  },
+  define: { __DEV__: JSON.stringify(dev), __DEFAULT_SERVER__: JSON.stringify(SERVER) },
   // Small images (the hammer mark) are inlined, so no web_accessible_resources are needed.
   loader: { ".png": "dataurl" },
   logLevel: "warning",
 };
 await Promise.all([
   build({ ...common, entryPoints: [path.join(here, "src/content/index.ts")], outfile: path.join(out, "content.js"), format: "iife" }),
+  build({ ...common, entryPoints: [path.join(here, "src/connect/index.ts")], outfile: path.join(out, "connect.js"), format: "iife" }),
   build({ ...common, entryPoints: [path.join(here, "src/background/index.ts")], outfile: path.join(out, "background.js"), format: "iife" }),
   build({ ...common, entryPoints: [path.join(here, "src/popup/popup.ts")], outfile: path.join(out, "popup.js"), format: "iife" }),
 ]);
 
 const manifest = JSON.parse(await fs.readFile(path.join(here, "manifest.base.json"), "utf8"));
+// The Upshift app itself: reachable from the start, and able to hand over a sign-in on its connect page.
+const app = new URL(SERVER);
+if (!dev) manifest.host_permissions = [...manifest.host_permissions, `${app.origin}/*`];
+// (match patterns can't name a port, so dev builds match any localhost port)
+manifest.content_scripts.push({ matches: [dev ? "http://localhost/extension/connect*" : `${app.origin}/extension/connect*`], js: ["connect.js"], run_at: "document_idle" });
 if (dev) manifest.host_permissions = [...manifest.host_permissions, "http://localhost/*", "http://127.0.0.1/*"];
 await fs.writeFile(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2));
 await fs.copyFile(path.join(here, "src/popup/popup.html"), path.join(out, "popup.html"));

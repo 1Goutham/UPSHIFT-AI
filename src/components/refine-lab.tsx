@@ -95,10 +95,10 @@ export function RefineLab({ modelReady, canSave }: { modelReady: boolean; canSav
 
         {prompt.trim() ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-ink">{gaps.length ? `Vague in ${gaps.length} area${gaps.length === 1 ? "" : "s"}` : "No common gaps"}</span>
-            {gaps.slice(0, 6).map((g) => (
+            <span className="text-ink">{gaps.length ? `${gaps.length} ${gaps.length === 1 ? "thing" : "things"} to clarify` : "Looks clear"}</span>
+            {gaps.map((g) => (
               <span key={g.id} className="tag" title={g.detail}>
-                + {g.label}
+                {g.label}
               </span>
             ))}
           </div>
@@ -148,13 +148,13 @@ export function RefineLab({ modelReady, canSave }: { modelReady: boolean; canSav
         <section className="rise-in space-y-4" aria-label="Refined prompt">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {r.analysis.taskType ? <span className="text-ink">{r.analysis.taskType}</span> : null}
-            {r.analysis.intent ? <span className="text-ink-3">· {r.analysis.intent}</span> : null}
+            {r.analysis.intent ? <span className="text-ink-3">{r.analysis.intent}</span> : null}
           </div>
           {r.analysis.missingContext.length || r.analysis.ambiguities.length ? (
             <div className="flex flex-wrap gap-1.5">
               {r.analysis.missingContext.map((m) => (
                 <span key={m.item} className="tag" title={m.why}>
-                  + {m.item}
+                  {m.item}
                 </span>
               ))}
               {r.analysis.ambiguities.map((a) => (
@@ -194,13 +194,12 @@ export function RefineLab({ modelReady, canSave }: { modelReady: boolean; canSav
           </div>
           <p className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-ink-3">
             <span className={r.checks.intent.ratio >= 0.8 ? "text-pass" : "text-warn"} title={r.checks.intent.missing.length ? `Missing: ${r.checks.intent.missing.join(", ")}` : ""}>
-              kept {r.checks.intent.kept}/{r.checks.intent.terms} key terms
+              {r.checks.intent.ratio >= 0.8 ? "Intent kept" : "Check your intent"}
             </span>
             <span>
               {r.checks.originalWords} to {r.checks.refinedWords} words
             </span>
             {r.checks.tooLong ? <span className="text-warn">longer than a quick edit should be</span> : null}
-            <span>{r.model}</span>
           </p>
           {[...r.assumptions, ...r.placeholders.map((p) => `Fill in ${p}`)].length || r.changes.length || r.platformNotes.length ? (
             <details className="group">
@@ -270,7 +269,7 @@ export function RefineLab({ modelReady, canSave }: { modelReady: boolean; canSav
                 >
                   <span className="block truncate text-sm text-ink">{h.original}</span>
                   <span className="font-mono text-[11px] text-ink-3">
-                    {h.mode} · {PLATFORMS.find((p) => p.id === h.platform)?.label ?? h.platform} · {new Date(h.createdAt).toLocaleString()}
+                    {h.mode}, {PLATFORMS.find((p) => p.id === h.platform)?.label ?? h.platform}, {new Date(h.createdAt).toLocaleString()}
                   </span>
                 </button>
                 <button type="button" className="btn btn-quiet btn-sm opacity-60 group-hover:opacity-100" aria-label="Delete" onClick={() => del(h.id)}>

@@ -154,7 +154,7 @@ function VersionSelect({ label, value, onChange, options }: { label: string; val
       <select value={value} onChange={(e) => onChange(e.target.value)} className="field-input text-sm">
         {options.map((o) => (
           <option key={o.id} value={o.id}>
-            v{o.version} · {o.label}
+            v{o.version}, {o.label}
           </option>
         ))}
       </select>
@@ -187,7 +187,7 @@ function ShotPair({ label, a, b, view }: { label: string; a: { src: string; capt
           {[a, b].map((x) => (
             <figure key={x.src}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={x.src} alt={x.caption} className="max-h-[520px] w-full rounded-md border border-line object-cover object-top" />
+              <img src={x.src} alt={x.caption} className="max-h-[520px] w-full rounded-md border border-line object-cover object-left-top" />
               <figcaption className="mt-1 font-mono text-[11px] text-ink-3">{x.caption}</figcaption>
             </figure>
           ))}

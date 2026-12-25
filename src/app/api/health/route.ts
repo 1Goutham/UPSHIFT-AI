@@ -10,15 +10,20 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const started = Date.now();
   let db = "ok";
+  let dbError: string | undefined;
   try {
     await (await getDb()).execute(sql`select 1`);
-  } catch {
+  } catch (err) {
     db = "error";
+    console.error("[health] database", err);
+    const e = err as { code?: string; message?: string };
+    // A driver error code or our own setup message; never the connection string.
+    dbError = e.code ?? (e.message?.startsWith("DATABASE_URL") ? e.message : "connection failed");
   }
   const p = providerStatus();
   const body = {
     status: db === "ok" ? "ok" : "degraded",
-    db: { driver: dbDriver(), status: db },
+    db: { driver: dbDriver(), status: db, error: dbError },
     model: { provider: p.provider, configured: p.configured },
     storage: storageBackend(),
     ms: Date.now() - started,

@@ -10,7 +10,7 @@ import { QuickAuditLine } from "@/components/quick-audit";
 const STEPS = ["Understand", "Optimise", "Execute", "Evolve"];
 
 export default async function Home() {
-  const user = await currentUser();
+  const user = await currentUser().catch(() => null); // the front page stays up even if the database is down
   if (user && !user.isGuest) redirect("/app");
   return (
     <main className="flex min-h-dvh flex-col bg-bg px-6 text-ink md:px-[4.75vw]">

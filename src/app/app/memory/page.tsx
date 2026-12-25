@@ -1,6 +1,7 @@
 import { currentUser } from "@/lib/auth/session";
 import { listMemories } from "@/lib/repo/memory";
 import { MemoryEditor } from "@/components/memory-editor";
+import { Page } from "@/components/page";
 
 export const metadata = { title: "Memory" };
 
@@ -8,14 +9,10 @@ export default async function MemoryPage() {
   const user = (await currentUser())!;
   const memories = await listMemories(user.id);
   return (
-    <main className="mx-auto max-w-3xl px-5 py-8 md:px-10 md:py-10">
-      <h1 className="font-mono text-2xl">
-        <span className="text-ink-3">[</span> Memory <span className="text-ink-3">]</span>
-      </h1>
-      <p className="mt-1 text-sm text-ink-3">Applied to model rewrites. Only what you add here is stored.</p>
-      <div className="mt-8">
+    <Page title="Memory" intro="Preferences applied to every prompt rewrite. Only what you add here is kept.">
+      <div className="max-w-3xl">
         <MemoryEditor initial={memories.map((m) => ({ id: m.id, kind: m.kind, content: m.content, source: m.source }))} />
       </div>
-    </main>
+    </Page>
   );
 }

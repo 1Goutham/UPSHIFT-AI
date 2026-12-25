@@ -89,7 +89,7 @@ export function BriefTab({ ctx }: { ctx: Ctx }) {
       <section aria-labelledby="req-h">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="req-h" className="eyebrow" title="Outputs are audited against confirmed items">
-            Checklist · {confirmed.length}
+            Checklist {confirmed.length}
           </h2>
         </div>
 

@@ -168,8 +168,12 @@ async function evaluate(userId: string, goal: string, contentType: string, artif
     if (run.renderedText) pageText = run.renderedText;
     for (const vp of run.viewports) {
       if (!vp.screenshot) continue;
-      const key = await putObject(vp.screenshot, "jpg");
-      screenshots.push({ name: vp.name, width: vp.width, key });
+      try {
+        screenshots.push({ name: vp.name, width: vp.width, key: await putObject(vp.screenshot, "jpg") });
+      } catch (err) {
+        console.error("[audit] could not store a screenshot", err);
+        limitations.push(`The ${vp.name} screenshot could not be saved. Its checks still ran.`);
+      }
       modelContent.push({ type: "text", text: `Screenshot at ${vp.width}px wide (${vp.name}), top of page, full height up to 5000px:` });
       modelContent.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: vp.screenshot.toString("base64") } });
     }

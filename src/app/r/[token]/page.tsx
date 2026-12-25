@@ -31,7 +31,7 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
   return (
     <main className="mx-auto max-w-3xl px-5 py-8 md:py-12">
       <header className="flex items-center justify-between">
-        <Link href="/" aria-label="UPSHIFT">
+        <Link href="/" aria-label="Upshift AI">
           <Logo />
         </Link>
         <span className="font-mono text-[11px] text-ink-3">read-only report</span>
@@ -45,10 +45,10 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
       ) : (
         <div className="mt-8 space-y-10">
           <p className="font-mono text-xs text-ink-3">
-            v{r.artifact.version} · {r.artifact.label} · {new Date(r.evaluation.createdAt).toLocaleDateString()}
+            v{r.artifact.version}, {r.artifact.label}, {new Date(r.evaluation.createdAt).toLocaleDateString()}
             {r.artifact.sourceUrl ? (
               <>
-                {" · "}
+                {", "}
                 <a href={r.artifact.sourceUrl} rel="noopener noreferrer nofollow" target="_blank" className="underline underline-offset-4 hover:text-ink">
                   open
                 </a>
@@ -72,7 +72,7 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
             <section className="flex gap-3 overflow-x-auto">
               {[...r.evaluation.screenshots].sort((a, b) => a.width - b.width).map((s) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img key={s.key} src={file(s.key)} alt={`${s.name} ${s.width}px`} className={`h-60 rounded-md border border-line object-cover object-top ${s.name === "mobile" ? "w-28" : "w-96"}`} />
+                <img key={s.key} src={file(s.key)} alt={`${s.name} ${s.width}px`} className={`h-60 rounded-md border border-line object-cover object-left-top ${s.name === "mobile" ? "w-28" : "w-96"}`} />
               ))}
             </section>
           ) : null}

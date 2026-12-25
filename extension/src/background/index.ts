@@ -11,8 +11,8 @@ import { REFINE_PORT, type CompressReply, type Msg, type RefinePortMsg, type Ref
 async function refine(msg: RefineRequest, onDelta: (soFar: string) => void): Promise<RefineReply> {
   const s = await getSettings();
   const origin = normaliseServer(s.serverUrl);
-  if (!origin || !s.token) return { ok: false, code: "not_connected", error: "Connect UPSHIFT to refine." };
-  if (!(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) return { ok: false, code: "no_permission", error: "Allow UPSHIFT to reach your server in the extension settings." };
+  if (!origin || !s.token) return { ok: false, code: "not_connected", error: "Connect Upshift to refine." };
+  if (!(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) return { ok: false, code: "no_permission", error: "Allow Upshift to reach your server in the extension settings." };
 
   let res: Response;
   try {
@@ -23,9 +23,9 @@ async function refine(msg: RefineRequest, onDelta: (soFar: string) => void): Pro
       signal: AbortSignal.timeout(120_000),
     });
   } catch {
-    return { ok: false, code: "network", error: "Couldn't reach UPSHIFT. Check your connection and try again." };
+    return { ok: false, code: "network", error: "Couldn't reach Upshift. Check your connection and try again." };
   }
-  if (res.status === 401) return { ok: false, code: "auth", error: "Your UPSHIFT connection expired. Reconnect in settings." };
+  if (res.status === 401) return { ok: false, code: "auth", error: "Your UPSHIFT connection expired. Connect again." };
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     return { ok: false, code: "provider", error: typeof body?.error === "string" ? body.error.slice(0, 200) : "Couldn't refine this prompt right now. Try again." };
@@ -43,7 +43,7 @@ async function refine(msg: RefineRequest, onDelta: (soFar: string) => void): Pro
   } else body = await res.json().catch(() => null);
 
   const result = parseRefineResult(body);
-  if (!result) return { ok: false, code: "invalid", error: "UPSHIFT returned something unexpected. Try again." };
+  if (!result) return { ok: false, code: "invalid", error: "Upshift returned something unexpected. Try again." };
   return { ok: true, result };
 }
 
@@ -97,12 +97,19 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+/** The app's connect page signs the user in if needed and connects by itself. */
+async function openConnect() {
+  const origin = normaliseServer((await getSettings()).serverUrl);
+  if (origin) await chrome.tabs.create({ url: `${origin}/extension/connect` });
+  else await chrome.runtime.openOptionsPage();
+}
+
 /** Settings check shared by every server call. */
 async function server(): Promise<{ origin: string; token: string; saveHistory: boolean } | { error: CompressReply & { ok: false } }> {
   const s = await getSettings();
   const origin = normaliseServer(s.serverUrl);
-  if (!origin || !s.token) return { error: { ok: false, code: "not_connected", error: "Connect UPSHIFT to use this." } };
-  if (!(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) return { error: { ok: false, code: "no_permission", error: "Allow UPSHIFT to reach your server in the extension settings." } };
+  if (!origin || !s.token) return { error: { ok: false, code: "not_connected", error: "Connect Upshift to use this." } };
+  if (!(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) return { error: { ok: false, code: "no_permission", error: "Allow Upshift to reach your server in the extension settings." } };
   return { origin, token: s.token, saveHistory: s.saveHistory };
 }
 
@@ -118,13 +125,13 @@ async function compress(msg: Extract<Msg, { type: "compress" }>): Promise<Compre
       signal: AbortSignal.timeout(60_000),
     });
   } catch {
-    return { ok: false, code: "network", error: "Couldn't reach UPSHIFT. Check your connection and try again." };
+    return { ok: false, code: "network", error: "Couldn't reach Upshift. Check your connection and try again." };
   }
   const body = await res.json().catch(() => null);
-  if (res.status === 401) return { ok: false, code: "auth", error: "Your UPSHIFT connection expired. Reconnect in settings." };
+  if (res.status === 401) return { ok: false, code: "auth", error: "Your UPSHIFT connection expired. Connect again." };
   if (!res.ok) return { ok: false, code: "provider", error: typeof body?.error === "string" ? body.error.slice(0, 200) : "Couldn't compress this prompt right now. Try again." };
   const result = parseCompressResult(body);
-  return result ? { ok: true, result } : { ok: false, code: "invalid", error: "UPSHIFT returned something unexpected. Try again." };
+  return result ? { ok: true, result } : { ok: false, code: "invalid", error: "Upshift returned something unexpected. Try again." };
 }
 
 /** Counts only, best effort: nothing is sent when not connected. */
@@ -142,7 +149,7 @@ async function tokenEvent(msg: Extract<Msg, { type: "token-event" }>) {
 
 chrome.runtime.onMessage.addListener((msg: Msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;
-  if (msg.type === "open-options") chrome.runtime.openOptionsPage();
+  if (msg.type === "connect") void openConnect();
   if (msg.type === "token-event") void tokenEvent(msg);
   if (msg.type === "compress") {
     compress(msg).then(reply);
@@ -158,16 +165,25 @@ chrome.commands.onCommand.addListener((command, tab) => {
 // Chrome only runs content scripts on pages loaded after install. Attach to AI
 // tabs that are already open, so UPSHIFT appears without a refresh.
 async function attachToOpenTabs() {
-  const matches = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
-  const tabs = await chrome.tabs.query({ url: matches }).catch(() => []);
-  await Promise.all(
-    tabs
-      .filter((tab) => tab.id !== undefined && !tab.discarded)
-      .map((tab) => chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ["content.js"] }).catch(() => {})),
-  );
-  return tabs.length;
+  let count = 0;
+  for (const script of chrome.runtime.getManifest().content_scripts ?? []) {
+    const tabs = await chrome.tabs.query({ url: script.matches ?? [] }).catch(() => []);
+    count += tabs.length;
+    await Promise.all(
+      tabs
+        .filter((tab) => tab.id !== undefined && !tab.discarded)
+        .map((tab) => chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: script.js ?? [] }).catch(() => {})),
+    );
+  }
+  return count;
 }
-chrome.runtime.onInstalled.addListener(() => void attachToOpenTabs());
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  await attachToOpenTabs();
+  // First install: go straight to connecting, unless a connect page is already waiting.
+  if (reason !== "install" || (await getSettings()).token) return;
+  const connect = chrome.runtime.getManifest().content_scripts?.find((c) => c.js?.includes("connect.js"))?.matches ?? [];
+  if (!(await chrome.tabs.query({ url: connect }).catch(() => [])).length) await openConnect();
+});
 
 declare const __DEV__: boolean;
 // Tests can't reinstall the extension under a live tab; dev builds expose the same path.

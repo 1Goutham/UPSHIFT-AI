@@ -33,7 +33,7 @@ export type RefineResult = {
 };
 
 export type Msg =
-  | { type: "open-options" }
+  | { type: "connect" }
   | { type: "toggle" }
   /** "Compress more": the server's model shortens the prompt. */
   | { type: "compress"; prompt: string; platform: PlatformId }

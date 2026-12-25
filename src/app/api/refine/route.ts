@@ -51,9 +51,15 @@ export const POST = authedOrToken(async (req, user) => {
   if (!body.stream) return run(body, user);
 
   const enc = new TextEncoder();
+  let open = true;
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      open = false; // the panel or page was closed; the result is still saved if history is on
+    },
     async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+      const send = (obj: unknown) => {
+        if (open) controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+      };
       let last = 0;
       let lastText = "";
       try {
@@ -71,7 +77,7 @@ export const POST = authedOrToken(async (req, user) => {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         send({ type: "error", status: res.status, error: data.error ?? "Couldn't refine this prompt right now. Try again." });
       }
-      controller.close();
+      if (open) controller.close();
     },
   });
   return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -12,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -427,6 +429,13 @@ export const tokenEvents = pgTable(
   },
   (t) => [index("token_events_user_idx").on(t.userId, t.createdAt)],
 );
+
+/** Uploads and screenshots, when no object store is connected (see lib/storage.ts). */
+export const files = pgTable("files", {
+  key: text("key").primaryKey(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+});
 
 /** Sliding-window rate limit hits, shared across server instances. */
 export const rateHits = pgTable(

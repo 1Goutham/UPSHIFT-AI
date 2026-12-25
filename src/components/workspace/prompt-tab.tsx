@@ -53,7 +53,7 @@ export function PromptTab({ ctx }: { ctx: Ctx }) {
                     <span className="font-mono text-[10px] text-ink-3">{METHOD_LABEL[p.method] ?? p.method}</span>
                   </span>
                   <span className="block font-mono text-[10px] text-ink-3">
-                    {fmtTime(p.createdAt)} · {words(p.content)}w
+                    {fmtTime(p.createdAt)}, {words(p.content)}w
                   </span>
                 </button>
               </li>
@@ -254,7 +254,7 @@ function PromptView({ ctx, prompt, original, onCreated }: { ctx: Ctx; prompt: Pr
             {prompt.kind === "correction" ? "Correction prompt" : "Improved prompt"}
           </h2>
           <p className="mt-1 font-mono text-[11px] text-ink-3">
-            {prompt.method === "model" ? prompt.model : prompt.method === "deterministic" ? "from your brief" : "edited"} · {fmtTime(prompt.createdAt)}
+            {prompt.method === "model" ? prompt.model : prompt.method === "deterministic" ? "from your brief" : "edited"}, {fmtTime(prompt.createdAt)}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">

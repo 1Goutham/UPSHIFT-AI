@@ -106,15 +106,14 @@ describe("refine engine (stubbed provider)", () => {
     await expect(refinePrompt({ prompt: "x y z", platform: "grok", mode: "deep", userId: uid })).rejects.toThrow(/returned an error/);
   });
 
-  it("uses the fast model, and falls back to the configured one if the key can't use it", async () => {
+  it("asks for the current model with reasoning off", async () => {
     const { refinePrompt } = await import("./engine");
     const uid = await user();
     bodies.length = 0;
-    let calls = 0;
-    reply = () => (++calls === 1 ? new Response(JSON.stringify({ error: "The model grok-4-fast-non-reasoning does not exist" }), { status: 404 }) : new Response(JSON.stringify(completion(JSON.stringify(valid))), { status: 200 }));
-    const r = await refinePrompt({ prompt: "Build me a portfolio website", platform: "grok", mode: "quick", userId: uid });
-    expect(r.refined).toContain("portfolio");
-    expect(bodies.map((b) => b.model)).toEqual(["grok-4-fast-non-reasoning", "grok-4-fast"]);
+    reply = () => new Response(JSON.stringify(completion(JSON.stringify(valid))), { status: 200 });
+    await refinePrompt({ prompt: "Build me a portfolio website", platform: "grok", mode: "deep", userId: uid });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ model: "grok-4.3", reasoning_effort: "none" });
   });
 
   it("streams the refined text as it is written, then validates the whole result", async () => {

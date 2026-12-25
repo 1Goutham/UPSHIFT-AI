@@ -13,7 +13,7 @@ export function PlaybookList({ playbooks }: { playbooks: PB[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [del, setDel] = useState<PB | null>(null);
 
-  if (!playbooks.length) return <Empty title="No playbooks yet">Open a project that went well and choose “Save as playbook” from its ··· menu.</Empty>;
+  if (!playbooks.length) return <Empty title="No playbooks yet">When a project goes well, open its More menu and choose Save as playbook. It will be here for the next one.</Empty>;
 
   const start = async (pb: PB) => {
     try {

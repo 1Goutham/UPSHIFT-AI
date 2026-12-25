@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "UPSHIFT",
-  "short_name": "UPSHIFT",
-  "version": "0.1.0",
+  "name": "Upshift AI",
+  "short_name": "Upshift",
+  "version": "1.0.0",
   "description": "Refine your prompt where you write it. ChatGPT, Claude, Gemini and Grok.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -13,7 +13,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "UPSHIFT",
+    "default_title": "Upshift AI",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png"
@@ -39,6 +39,15 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://upshift-ai.vercel.app/extension/connect*"
+      ],
+      "js": [
+        "connect.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "permissions": [
@@ -55,7 +64,7 @@
       "suggested_key": {
         "default": "Alt+U"
       },
-      "description": "Open UPSHIFT"
+      "description": "Open Upshift"
     }
   },
   "host_permissions": [
@@ -63,6 +72,7 @@
     "https://chat.openai.com/*",
     "https://claude.ai/*",
     "https://gemini.google.com/*",
-    "https://grok.com/*"
+    "https://grok.com/*",
+    "https://upshift-ai.vercel.app/*"
   ]
 }

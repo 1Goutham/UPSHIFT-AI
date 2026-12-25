@@ -7,7 +7,7 @@ import { ArrowRight } from "lucide-react";
 import { api, ErrorNote, Field, Spinner } from "./ui";
 import { Logo } from "./logo";
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({ mode, next = null }: { mode: "login" | "signup"; next?: string | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -23,6 +23,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         method: "POST",
         json: { email: f.get("email"), password: f.get("password"), ...(signup ? { name: f.get("name") } : {}) },
       });
+      // A full load, so the extension can attach to the page it is waiting for.
+      if (next) return window.location.assign(next);
       router.replace("/app");
       router.refresh();
     } catch (err) {
@@ -62,7 +64,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </button>
           <p className="text-center text-sm text-ink-3">
             {signup ? "Already have an account? " : "New here? "}
-            <Link href={signup ? "/login" : "/signup"} className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+            <Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
               {signup ? "Sign in" : "Create an account"}
             </Link>
           </p>

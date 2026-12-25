@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FolderKanban, LineChart, LogOut, Menu, Moon, Settings, Sparkles, Sun, X, Gauge } from "lucide-react";
+import { Bookmark, House, Layers, LineChart, LogOut, Menu, Moon, Settings, Sparkles, Sun, X, Gauge } from "lucide-react";
 import { Logo } from "./logo";
 import { api } from "./ui";
 
 const NAV = [
-  { href: "/app", label: "Projects", icon: FolderKanban, exact: true },
+  { href: "/app", label: "Home", icon: House, exact: true },
   { href: "/app/refine", label: "Refine", icon: Sparkles },
   { href: "/app/tokens", label: "Tokens", icon: Gauge },
   { href: "/app/insights", label: "Results", icon: LineChart },
+  { href: "/app/memory", label: "Memory", icon: Bookmark },
+  { href: "/app/playbooks", label: "Playbooks", icon: Layers },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ];
 
@@ -45,7 +47,7 @@ export function Sidebar({ user, projects }: { user: { name: string; email: strin
   const body = (
     <div className="flex h-full flex-col">
       <div className="hidden px-4 pb-5 pt-5 md:block">
-        <Link href="/app" aria-label="Projects">
+        <Link href="/app" aria-label="Home">
           <Logo />
         </Link>
       </div>
@@ -120,7 +122,7 @@ export function Sidebar({ user, projects }: { user: { name: string; email: strin
   return (
     <>
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-line bg-bg/90 px-4 backdrop-blur md:hidden">
-        <Link href="/app" aria-label="Projects">
+        <Link href="/app" aria-label="Home">
           <Logo />
         </Link>
         <button type="button" className="btn btn-quiet btn-sm" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen((v) => !v)}>

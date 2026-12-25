@@ -246,7 +246,7 @@ function VersionDetail({ ctx, artifact }: { ctx: Ctx; artifact: Artifact }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-xs text-ink-3">
-            Version {artifact.version} · {fmtTime(artifact.createdAt)}
+            Version {artifact.version}, {fmtTime(artifact.createdAt)}
           </p>
           <h2 className="mt-1 truncate text-lg text-ink">{artifact.label}</h2>
           {artifact.sourceUrl ? (
@@ -284,7 +284,7 @@ function ArtifactPreview({ projectId, artifact }: { projectId: string; artifact:
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/api/projects/${projectId}/files/${artifact.storageKey}`} alt={`Uploaded output version ${artifact.version}`} className="mx-auto max-h-[420px] w-auto object-contain" />
         <figcaption className="border-t border-line px-3 py-2 font-mono text-[11px] text-ink-3">
-          {artifact.meta.width}×{artifact.meta.height} · {artifact.meta.format?.toUpperCase()} · {((artifact.sizeBytes ?? 0) / 1024).toFixed(0)} KB
+          {artifact.meta.width}×{artifact.meta.height}, {artifact.meta.format?.toUpperCase()}, {((artifact.sizeBytes ?? 0) / 1024).toFixed(0)} KB
         </figcaption>
       </figure>
     );
@@ -293,7 +293,7 @@ function ArtifactPreview({ projectId, artifact }: { projectId: string; artifact:
       <div className="rounded-lg border border-line">
         <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-3 hover:text-ink" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           <ChevronRight className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-          {artifact.kind === "code" ? "Code" : "Text"} · {artifact.meta.lines} lines
+          {artifact.kind === "code" ? "Code" : "Text"}, {artifact.meta.lines} lines
         </button>
         {open ? <pre className="prompt-out max-h-96 overflow-auto border-t border-line px-4 py-3">{artifact.textContent}</pre> : null}
       </div>
@@ -364,7 +364,7 @@ function Results({ ctx, evaluation, findings, delta }: { ctx: Ctx; evaluation: E
               {cov.verified + cov.likely}/{total} met
               <span className="text-ink-3" title={`${cov.verified} verified, ${cov.likely} judged by model`}>
                 {" "}
-                · {cov.failing} failing · {cov.untested} untested
+               , {cov.failing} failing, {cov.untested} untested
               </span>
             </p>
             <CoverageBar total={total} {...cov} />
@@ -388,10 +388,10 @@ function Results({ ctx, evaluation, findings, delta }: { ctx: Ctx; evaluation: E
                 <img
                   src={`/api/projects/${ctx.ws.project.id}/files/${sh.key}`}
                   alt={`${sh.name} screenshot at ${sh.width}px`}
-                  className={`h-64 rounded-md border border-line object-cover object-top transition-colors group-hover:border-line-strong ${sh.name === "mobile" ? "w-[118px]" : "w-[380px]"}`}
+                  className={`h-64 rounded-md border border-line object-cover object-left-top transition-colors group-hover:border-line-strong ${sh.name === "mobile" ? "w-[118px]" : "w-[380px]"}`}
                 />
                 <span className="mt-1 block font-mono text-[11px] text-ink-3">
-                  {sh.name} · {sh.width}px
+                  {sh.name}, {sh.width}px
                 </span>
               </a>
             ))}
@@ -628,7 +628,7 @@ function CorrectionBuilder({ ctx, evaluation, selected }: { ctx: Ctx; evaluation
   );
 }
 
-/** "vs v1: 5 improved · 1 regressed" against the previous audited version. */
+/** "vs v1: 5 improved, 1 regressed" against the previous audited version. */
 function VersionDelta({ ctx, artifact, findings }: { ctx: Ctx; artifact: Artifact; findings: Finding[] }) {
   const { ws } = ctx;
   const prev = ws.artifacts

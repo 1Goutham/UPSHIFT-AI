@@ -22,6 +22,12 @@ Same request, fewer tokens. `src/lib/tokens/` is shared by the web app and the e
 - **Compress more** (`POST /api/tokens/compress`): a fast model rewrites tersely. Its version is used only if it is shorter than the local pass, and it goes through the same check. The response says whose version it is.
 - **Workload** (`/app/tokens`, `GET /api/tokens/stats`): tokens saved this month, compressions, average saving, tokens added by refining, a 30-day chart, a per-tool breakdown, and Upshift's own model use. Stored as counts only (`token_events`); prompt text is never stored for this.
 
+## Deploying
+
+Push to Vercel with two variables: `DATABASE_URL` (a Neon connection string works as copied) and `XAI_API_KEY`. Uploads and screenshots go in the database until you connect a Blob store. `/api/health` says what is wrong if something is.
+
+`npm run test:prod` sweeps every page of the **production build** on desktop and phone sizes, signed out and in; set `DATABASE_URL` to run it against real PostgreSQL. The other browser suites use the dev server.
+
 ## Browser extension
 
 `extension/` holds a Manifest V3 extension: vanilla TypeScript bundled with esbuild, and UI in a closed Shadow DOM.
@@ -40,7 +46,7 @@ extension/src/
   - The prompt gap checks (`src/lib/engines/prompt-lint.ts`), platform detection and the intent check (`src/lib/refine/*`) are bundled into the extension. Analysis needs no network.
   - Refinement runs on the server (`POST /api/refine`) through the provider layer. Grok is the default; Claude works too.
   - Model output is schema-constrained (Zod), re-validated on the server, and narrowed again in the extension before rendering.
-  - **Speed:** refinement uses a non-reasoning model (`XAI_FAST_MODEL`, default `grok-4-fast-non-reasoning`, falling back to `XAI_MODEL` if the key can't use it) and a compact output schema with the refined prompt first. The prompt streams into the panel as it is written; the full result is validated before Replace is offered.
+  - **Speed:** refinement asks Grok 4.3 with reasoning off (`XAI_FAST_MODEL` can name another model) and a compact output schema with the refined prompt first. The prompt streams into the panel as it is written; the full result is validated before Replace is offered.
 - **Movable:** drag the button anywhere; the spot is remembered per site on this device. Double-click, or drop it back on the prompt box, to dock it again.
 - **Intent preservation:**
   - The model is told not to invent requirements, to mark assumptions and to leave `{{placeholders}}`.
@@ -51,7 +57,7 @@ extension/src/
 - **Privacy and permissions:**
   - Permissions: `storage`, plus `scripting` and host access for the same five sites the content script runs on (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, grok.com), used only to attach to AI tabs that were already open at install or update. No other site.
   - Access to your UPSHIFT server is an optional host permission, requested for that one origin when you connect.
-  - The token is created in Settings → Browser extension, stored hashed on the server and in `storage.local` on the device, and is revocable.
+  - Connecting is one click: `/extension/connect` creates a token for the signed-in user and hands it to the extension on that page only (`extension/src/connect`). The token is stored hashed on the server and in `storage.local` on the device, and is revocable.
   - History is off by default; you can turn UPSHIFT off per site.
 - **Site selectors:** these follow each site's current markup and will need updates when the sites change. Every adapter falls back to the focused or largest editor on the page.
 
@@ -111,7 +117,7 @@ With no configuration, the app uses an embedded Postgres (PGlite under `.data/`)
 
 | Variable | Effect |
 |---|---|
-| `XAI_API_KEY` | Grok (xAI). Enables model-drafted briefs, prompt rewrite and refine, and model review of outputs (incl. screenshots). Server-side only. `XAI_MODEL` defaults to `grok-4-fast`. |
+| `XAI_API_KEY` | Grok (xAI). Enables model-drafted briefs, prompt rewrite and refine, and model review of outputs (incl. screenshots). Server-side only. `XAI_MODEL` defaults to `grok-4.3`; retired names are mapped to it, and if a model disappears the app picks one the key can use. |
 | `ANTHROPIC_API_KEY` | Claude, as an alternative to Grok. `UPSHIFT_MODEL` defaults to `claude-opus-5-5`. If both keys are set Claude is used, unless `UPSHIFT_PROVIDER=xai`. |
 | `XAI_PRICE_INPUT`, `XAI_PRICE_OUTPUT` | Optional USD per million tokens, used only for Settings cost estimates. Without them Grok usage shows tokens and "—" for cost. |
 | `DATABASE_URL` | Use PostgreSQL (`docker compose up -d` gives you one). Required for any multi-instance deployment. |

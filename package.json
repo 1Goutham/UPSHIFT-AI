@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:prod": "playwright test -c playwright.production.config.ts",
     "db:generate": "drizzle-kit generate",
     "ext:build": "node extension/build.mjs",
     "ext:build:dev": "UPSHIFT_EXT_DEV=1 node extension/build.mjs",

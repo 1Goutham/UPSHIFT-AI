@@ -1,7 +1,7 @@
 import { h, hammer } from "../lib/dom";
 import { formatTokens } from "../../../src/lib/tokens/estimate";
 import { getSettings, normaliseServer, saveSettings } from "../services/settings";
-import type { Settings } from "../services/types";
+import type { Msg, Settings } from "../services/types";
 
 /**
  * Extension settings: connect to an UPSHIFT server with a token from
@@ -13,6 +13,7 @@ if (location.search.includes("page") || window.innerWidth > 500) document.body.c
 type Conn = { state: "idle" } | { state: "checking" } | { state: "ok"; name: string; refine: boolean; saved: number | null } | { state: "error"; message: string };
 let conn: Conn = { state: "idle" };
 let editing = false;
+let manual = false;
 
 async function check(s: Settings): Promise<Conn> {
   const origin = normaliseServer(s.serverUrl);
@@ -22,7 +23,8 @@ async function check(s: Settings): Promise<Conn> {
   try {
     const res = await fetch(`${origin}/api/ext/me`, { headers: { authorization: `Bearer ${s.token}` }, signal: AbortSignal.timeout(15_000) });
     const body = await res.json().catch(() => null);
-    if (res.status === 401) return { state: "error", message: "That token no longer works. Create a new one." };
+    if (res.status === 401) return { state: "error", message: "This connection has expired. Connect again." };
+    if (res.status >= 500) return { state: "error", message: "Upshift is having a problem right now. Try again in a minute." };
     if (!res.ok || typeof body?.name !== "string") return { state: "error", message: "That address isn't an UPSHIFT server." };
     const saved = typeof body.savedThisMonth === "number" && body.savedThisMonth >= 0 ? body.savedThisMonth : null;
     return { state: "ok", name: body.name, refine: body.refine === true, saved };
@@ -41,13 +43,14 @@ async function connect(server: string, token: string) {
     conn = { state: "error", message: "Paste your token." };
     return render();
   }
+  // Saved first: Chrome's permission dialog can close this popup, and the token must survive that.
+  await saveSettings({ serverUrl: origin, token: token.trim() });
   // Ask only for this one origin, at the moment the user connects.
   const granted = (await chrome.permissions.contains({ origins: [`${origin}/*`] })) || (await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false));
   if (!granted) {
     conn = { state: "error", message: "UPSHIFT needs access to your server to refine prompts." };
     return render();
   }
-  await saveSettings({ serverUrl: origin, token: token.trim() });
   conn = { state: "checking" };
   render();
   conn = await check(await getSettings());
@@ -92,13 +95,15 @@ async function render() {
           ? h("p", { class: "err", role: "alert" }, conn.message)
           : null;
     nodes.push(
-      h("div", { class: "card" }, h("label", { class: "field" }, h("span", {}, "Server"), server), h("label", { class: "field" }, h("span", {}, "Token"), token)),
+      manual || editing ? h("div", { class: "card" }, h("label", { class: "field" }, h("span", {}, "Server"), server), h("label", { class: "field" }, h("span", {}, "Token"), token)) : null,
       status,
-      h("button", { class: "primary", type: "button", onclick: () => connect(server.value, token.value) }, "Connect"),
+      manual || editing
+        ? h("button", { class: "primary", type: "button", onclick: () => connect(server.value, token.value) }, "Connect")
+        : h("button", { class: "primary", type: "button", onclick: () => chrome.runtime.sendMessage({ type: "connect" } satisfies Msg).then(() => window.close()) }, "Sign in to connect"),
       h(
         "div",
         { class: "row-c" },
-        h("a", { class: "link", href: `${normaliseServer(server.value) ?? s.serverUrl}/app/settings#extension`, target: "_blank", rel: "noopener" }, "Get a token"),
+        editing ? null : h("button", { class: "link", type: "button", onclick: () => ((manual = !manual), render()) }, manual ? "Back" : "Use a token"),
         editing ? h("button", { class: "link", type: "button", onclick: () => ((editing = false), render()) }, "Cancel") : null,
       ),
     );
@@ -137,6 +142,12 @@ async function render() {
 
 (async () => {
   render();
+  // Connected from the website while this is open: show it.
+  chrome.storage.onChanged.addListener(async (c, area) => {
+    if (area !== "local" || !c.token?.newValue || conn.state === "checking") return;
+    conn = await check(await getSettings());
+    render();
+  });
   const s = await getSettings();
   if (s.token) {
     conn = { state: "checking" };

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { currentUser } from "@/lib/auth/session";
 import { computeInsights } from "@/lib/services/insights";
 import { Empty } from "@/components/ui";
+import { Page } from "@/components/page";
 
 export const metadata = { title: "Results" };
 
@@ -9,18 +10,15 @@ export default async function InsightsPage() {
   const user = (await currentUser())!;
   const data = await computeInsights(user.id);
   return (
-    <main className="mx-auto max-w-4xl px-5 py-8 md:px-10 md:py-10">
-      <h1 className="font-mono text-2xl">
-        <span className="text-ink-3">[</span> Results <span className="text-ink-3">]</span>
-      </h1>
+    <Page title="Results" intro="What your audits and fixes add up to.">
       
 
       {!data ? (
-        <div className="mt-8">
-          <Empty title="Nothing to learn from yet">Insights appear once you have saved prompts and audited outputs.</Empty>
+        <div>
+          <Empty title="Nothing here yet" action={<Link href="/app" className="btn btn-primary btn-sm">Check a website</Link>}>Audit a site, apply the fix, then audit it again. Your success rate shows up here.</Empty>
         </div>
       ) : (
-        <div className="mt-8 space-y-12">
+        <div className="space-y-12">
           <section>
             <h2 className="eyebrow mb-3">Fix success</h2>
             {data.fix.attempted ? (
@@ -30,7 +28,7 @@ export default async function InsightsPage() {
                   <span className="text-2xl text-ink-3">%</span>
                 </p>
                 <p className="mt-2 text-sm text-ink-3">
-                  {data.fix.resolved} of {data.fix.attempted} issues resolved in the next version · {data.fix.rounds} round{data.fix.rounds === 1 ? "" : "s"}
+                  {data.fix.resolved} of {data.fix.attempted} issues resolved in the next version, {data.fix.rounds} round{data.fix.rounds === 1 ? "" : "s"}
                 </p>
                 {data.fix.byTool.length > 1 || data.fix.byTool[0]?.[0] !== "Unspecified" ? (
                   <ul className="mt-5 divide-y divide-line border-y border-line">
@@ -131,6 +129,6 @@ export default async function InsightsPage() {
           </section>
         </div>
       )}
-    </main>
+    </Page>
   );
 }

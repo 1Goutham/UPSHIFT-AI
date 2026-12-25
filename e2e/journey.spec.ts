@@ -33,7 +33,7 @@ test("core journey: brief → prompt → audit → correction → v2 → compare
   await expect(page.getByText(/\d+ suggested$/)).toBeVisible();
   await shot(page, "03-brief-suggested");
   await page.getByRole("button", { name: "Accept all" }).click();
-  await expect(page.getByText(/Checklist · \d+/)).toBeVisible();
+  await expect(page.getByText(/Checklist \d+/)).toBeVisible();
   await expect(page.getByText(/\d+ suggested$/)).toHaveCount(0);
 
   // Add a requirement through the composer.
@@ -47,7 +47,7 @@ test("core journey: brief → prompt → audit → correction → v2 → compare
   await expect(page.getByText(/^\d+ gaps?$/)).toBeVisible();
   await expect(page.getByText("Undefined quality words")).toBeVisible();
   await page.getByRole("button", { name: "Improve prompt" }).click();
-  await expect(page.getByText(/from your brief ·/)).toBeVisible();
+  await expect(page.getByText(/from your brief,/)).toBeVisible();
   await expect(page.locator(".prompt-out").filter({ hasText: "[MUST]" }).first()).toBeVisible();
   await shot(page, "04-prompt");
 

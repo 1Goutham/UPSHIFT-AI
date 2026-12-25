@@ -48,11 +48,11 @@ export type ProviderStatus = {
   fallbacks: boolean;
 };
 
-const DEFAULT_MODEL: Record<ProviderId, string> = { anthropic: "claude-opus-5-5", xai: "grok-4-fast" };
-// Interactive, latency-sensitive calls (prompt refinement) use a non-reasoning
-// model: the task is a rewrite, and reasoning tokens are pure wait. If the key
-// can't use it, the call falls back to the main model once.
-const DEFAULT_FAST_XAI = "grok-4-fast-non-reasoning";
+const DEFAULT_MODEL: Record<ProviderId, string> = { anthropic: "claude-opus-5-5", xai: "grok-4.3" };
+// xAI retired these families in May 2026 and redirects them to grok-4.3. Asking
+// for it by name lets us choose the reasoning effort instead of inheriting one.
+const RETIRED_XAI = /^grok-(2|3|4-0709|4-fast|4-1-fast|4\.1-fast|code-fast|beta)/;
+const currentXai = (m: string) => (RETIRED_XAI.test(m) || m === "grok-4" ? DEFAULT_MODEL.xai : m);
 // Claude models that accept the server-side refusal fallback ("default" routing).
 const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 
@@ -92,12 +92,13 @@ export function providerStatus(): ProviderStatus {
   const model =
     (provider === "xai" ? process.env.XAI_MODEL : process.env.UPSHIFT_MODEL) || process.env.UPSHIFT_MODEL || DEFAULT_MODEL[provider];
   const configured = Boolean(provider === "xai" ? process.env.XAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+  const main = provider === "xai" ? currentXai(model) : model;
   return {
     configured,
     provider,
     label: provider === "xai" ? "xAI" : "Anthropic",
-    model,
-    fastModel: provider === "xai" ? process.env.XAI_FAST_MODEL || DEFAULT_FAST_XAI : model,
+    model: main,
+    fastModel: provider === "xai" && process.env.XAI_FAST_MODEL ? currentXai(process.env.XAI_FAST_MODEL) : main,
     fallbacks: provider === "anthropic" && FALLBACK_MODELS.has(model) && process.env.UPSHIFT_FALLBACKS !== "off",
   };
 }
@@ -244,20 +245,46 @@ function jsonSchemaFor(schema: z.ZodType) {
 }
 
 async function callXai<T extends z.ZodType>(req: StructuredRequest<T>, status: ProviderStatus): Promise<RawResult> {
-  if (req.speed === "fast" && status.fastModel !== status.model) {
-    try {
-      return await xaiRequest(req, status.fastModel);
-    } catch (err) {
-      // The fast model isn't available to this key: use the configured model instead.
-      if (err instanceof ProviderError && err.modelMissing) return xaiRequest(req, status.model);
-      throw err;
-    }
+  const wanted = req.speed === "fast" ? status.fastModel : status.model;
+  try {
+    return await xaiRequest(req, replacement.get(wanted) ?? wanted);
+  } catch (err) {
+    if (!(err instanceof ProviderError && err.modelMissing)) throw err;
+    // Models come and go. Ask the API what this key can use, and carry on with that.
+    const other = await availableModel(wanted);
+    if (!other) throw err;
+    replacement.set(wanted, other);
+    return xaiRequest(req, other);
   }
-  return xaiRequest(req, status.model);
 }
 
+/** Models found missing, and what is used instead (per server instance). */
+const replacement = new Map<string, string>();
+const xaiBase = () => (process.env.XAI_API_BASE || "https://api.x.ai/v1").replace(/\/$/, "");
+
+async function availableModel(missing: string): Promise<string | null> {
+  try {
+    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${process.env.XAI_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
+    const body = (await res.json()) as { data?: { id?: unknown }[] };
+    const version = (m: string) => Number(/^grok-(\d+(?:\.\d+)?)/.exec(m)?.[1] ?? 0);
+    const ids = (body.data ?? [])
+      .map((m) => m.id)
+      .filter((m): m is string => typeof m === "string" && m !== missing && version(m) > 0 && !/image|video|vision|imagine|voice|tts|embed|code|build|multi-agent/.test(m));
+    return ids.sort((a, b) => version(b) - version(a) || a.length - b.length)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Reasoning is most of the wait. Interactive rewrites don't need it; reviews use a little.
+// Models that turn out not to accept the setting are remembered and asked without it.
+const noEffort = new Set<string>();
+const effortFor = (req: { speed?: "fast"; effort?: string }, model: string) =>
+  /^grok-4\.([3-9]|\d\d)/.test(model) && !/reasoning/.test(model) && !noEffort.has(model) ? (req.speed === "fast" ? "none" : req.effort === "high" ? "high" : "low") : undefined;
+
 async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model: string): Promise<RawResult> {
-  const base = (process.env.XAI_API_BASE || "https://api.x.ai/v1").replace(/\/$/, "");
+  const base = xaiBase();
+  const effort = effortFor(req, model);
   const stream = Boolean(req.onText);
   const body = JSON.stringify({
     model,
@@ -270,6 +297,7 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
       json_schema: { name: req.operation.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), strict: true, schema: jsonSchemaFor(req.schema) },
     },
     max_completion_tokens: req.maxTokens ?? 16000,
+    ...(effort ? { reasoning_effort: effort } : {}),
     ...(stream ? { stream: true } : {}),
   });
 
@@ -300,7 +328,13 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as XaiResponse;
     const detail = (typeof data.error === "string" ? data.error : data.error?.message ?? "").slice(0, 300);
-    if (res.status === 401 || res.status === 403) throw new ProviderError("The AI provider rejected the configured API key.", 503);
+    if (effort && (res.status === 400 || res.status === 422) && /reasoning/i.test(detail)) {
+      noEffort.add(model);
+      return xaiRequest(req, model);
+    }
+    if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError("The AI provider rejected the configured API key.", 503);
+    // xAI answers 403 when the account has no credits left as well as for a blocked key.
+    if (res.status === 402 || res.status === 403) throw new ProviderError(`The AI provider refused the request. Check the API key's credits and permissions${detail ? `: ${detail}` : "."}`, 503);
     if (res.status === 429) throw new ProviderError("The AI provider is rate limiting requests. Wait a moment and retry.", 429);
     if (res.status === 404 || (res.status === 400 && /model/i.test(detail) && /not (found|exist|available)|invalid|unknown|access/i.test(detail)))
       throw Object.assign(new ProviderError(`The model "${model}" was not found. Set XAI_MODEL to a model your key can use.`, 502), { modelMissing: true });

@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { api, CopyButton, Spinner, useToast } from "./ui";
 
 type Tok = { id: string; label: string; lastUsedAt: string | null; createdAt: string };
 
-/** Connect the browser extension: install, then paste a one-time token. */
+/** Browser extension connections: connect, see and revoke them. */
 export function ExtensionSettings() {
   const toast = useToast();
   const [tokens, setTokens] = useState<Tok[] | null>(null);
@@ -45,28 +45,15 @@ export function ExtensionSettings() {
 
   return (
     <div className="space-y-6">
-      <ol className="space-y-2 text-sm text-ink-2">
-        <li className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-ink-3">1</span>
-          <a href="/upshift-extension.zip" download className="btn btn-ghost btn-sm">
-            <Download className="h-3.5 w-3.5" /> Download extension
-          </a>
-          <span className="text-ink-3">unzip it</span>
-        </li>
-        <li className="flex gap-2">
-          <span className="font-mono text-xs text-ink-3">2</span>
-          <span>
-            Open <code className="font-mono text-ink">chrome://extensions</code>, turn on Developer mode, then Load unpacked and pick the folder.
-          </span>
-        </li>
-        <li className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-ink-3">3</span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={create} disabled={busy}>
-            {busy ? <Spinner /> : <Plus className="h-3.5 w-3.5" />} Create token
-          </button>
-          <span className="text-ink-3">and paste it in the extension</span>
-        </li>
-      </ol>
+      <div className="flex flex-wrap items-center gap-3">
+        {/* A full page load: the extension attaches to it. */}
+        <a href="/extension/connect" className="btn btn-primary">
+          {tokens?.length ? "Connect another browser" : "Connect the extension"}
+        </a>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={create} disabled={busy}>
+          {busy ? <Spinner /> : null} Create a token by hand
+        </button>
+      </div>
 
       {fresh ? (
         <div className="rise-in rounded-md border border-accent/40 bg-panel p-3">

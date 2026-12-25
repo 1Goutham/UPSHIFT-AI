@@ -8,7 +8,7 @@ export default function NotFound() {
       </p>
       <p className="text-sm text-ink-3">This page or project doesn&apos;t exist, or isn&apos;t yours.</p>
       <Link href="/app" className="btn btn-ghost">
-        Back to projects
+        Go home
       </Link>
     </main>
   );

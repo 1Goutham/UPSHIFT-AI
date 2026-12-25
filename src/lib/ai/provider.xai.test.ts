@@ -15,7 +15,7 @@ const completion = (content: string, extra: Record<string, unknown> = {}) => ({
   status: 200,
   json: {
     id: "x",
-    model: "grok-4-fast",
+    model: "grok-4.3",
     choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content, ...extra } }],
     usage: { prompt_tokens: 900, completion_tokens: 200 },
   },
@@ -41,7 +41,7 @@ describe("xAI provider (stubbed HTTP)", () => {
 
   it("is selected automatically when only XAI_API_KEY is set", async () => {
     const { providerStatus } = await import("./provider");
-    expect(providerStatus()).toMatchObject({ configured: true, provider: "xai", model: "grok-4-fast", fallbacks: false });
+    expect(providerStatus()).toMatchObject({ configured: true, provider: "xai", model: "grok-4.3", fallbacks: false });
   });
 
   it("sends a strict json_schema request with text and images, and validates the reply", async () => {
@@ -75,7 +75,7 @@ describe("xAI provider (stubbed HTTP)", () => {
     ]);
     const [row] = await db.select().from(schema.aiUsage).where((await import("drizzle-orm")).eq(schema.aiUsage.userId, u.id));
     // No price configured for Grok: tokens recorded, cost left at 0 rather than guessed.
-    expect(row).toMatchObject({ model: "grok-4-fast", inputTokens: 900, outputTokens: 200, ok: true, estimatedCostUsd: "0.000000" });
+    expect(row).toMatchObject({ model: "grok-4.3", inputTokens: 900, outputTokens: 200, ok: true, estimatedCostUsd: "0.000000" });
   });
 
   it("maps refusals, truncation, bad keys and unknown models to clear errors", async () => {
