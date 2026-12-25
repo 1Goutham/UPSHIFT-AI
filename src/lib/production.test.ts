@@ -67,6 +67,11 @@ describe("Grok models", () => {
     const calls = await run((_u, b) => (b?.reasoning_effort ? reply({ error: "Argument not supported: reasoning_effort" }, 400) : reply(ok)), { XAI_MODEL: "grok-4.5" });
     expect(calls.map((c) => c.effort)).toEqual(["none", undefined]);
   });
+  it("asks once more when an answer comes back garbled", async () => {
+    let n = 0;
+    const calls = await run(() => reply(++n === 1 ? { ...ok, choices: [{ finish_reason: "stop", message: { content: '{"a":"cut o' } }] } : ok));
+    expect(calls).toHaveLength(2);
+  });
   it("switches to a model the key can use when the configured one is gone", async () => {
     const calls = await run(
       (url, b) => (url.endsWith("/models") ? reply({ data: [{ id: "grok-imagine-image" }, { id: "grok-5" }, { id: "grok-4.9" }, { id: "grok-5-code" }] }) : b?.model === "grok-5" ? reply(ok) : reply({ error: "The model grok-9 does not exist" }, 404)),

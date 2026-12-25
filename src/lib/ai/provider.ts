@@ -160,6 +160,15 @@ class CallError extends Error {
   }
 }
 
+/** Tolerates a code fence around the object; anything else malformed is refused. */
+function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function generateStructured<T extends z.ZodType>(req: StructuredRequest<T>): Promise<StructuredResult<z.infer<T>>> {
   const status = providerStatus();
   if (!status.configured) throw new ProviderNotConfiguredError();
@@ -167,19 +176,21 @@ export async function generateStructured<T extends z.ZodType>(req: StructuredReq
   let usage = { model: status.model, inputTokens: 0, outputTokens: 0 };
 
   try {
-    const res = status.provider === "anthropic" ? await callAnthropic(req, status) : await callXai(req, status);
-    usage = { model: res.model, inputTokens: res.inputTokens, outputTokens: res.outputTokens };
-    let raw: unknown;
-    try {
-      raw = JSON.parse(res.text);
-    } catch {
-      throw new ProviderError("The model returned output that was not valid JSON.", 502);
+    // Open models occasionally garble a long structured answer. Ask once more, unstreamed, before giving up.
+    const attempts = status.provider === "anthropic" ? 1 : 2;
+    let data: z.infer<T> | undefined;
+    for (let attempt = 1; data === undefined; attempt++) {
+      const ask = attempt === 1 ? req : { ...req, onText: undefined };
+      const res = status.provider === "anthropic" ? await callAnthropic(ask, status) : await callXai(ask, status);
+      usage = { model: res.model, inputTokens: usage.inputTokens + res.inputTokens, outputTokens: usage.outputTokens + res.outputTokens };
+      // Validate with our own schema before anything is stored.
+      const parsed = parseJson(res.text);
+      const check = parsed.ok ? req.schema.safeParse(parsed.value) : null;
+      if (check?.success) data = check.data;
+      else if (attempt >= attempts) throw new ProviderError(check ? "The model returned output that did not match the expected structure." : "The model returned output that was not valid JSON.", 502);
     }
-    // Validate with our own schema before anything is stored.
-    const check = req.schema.safeParse(raw);
-    if (!check.success) throw new ProviderError("The model returned output that did not match the expected structure.", 502);
     await recordUsage(req, usage.model, usage.inputTokens, usage.outputTokens, Date.now() - started, true);
-    return { data: check.data, ...usage };
+    return { data, ...usage };
   } catch (err) {
     if (err instanceof CallError) usage = err.usage;
     const mapped = mapError(err instanceof CallError ? err.inner : err);
@@ -264,6 +275,8 @@ async function callXai<T extends z.ZodType>(req: StructuredRequest<T>, status: P
   try {
     return await xaiRequest(req, replacement.get(wanted) ?? wanted);
   } catch (err) {
+    // Groq limits each model separately: when the main one is busy, its smaller sibling can answer.
+    if (isGroq() && err instanceof ProviderError && err.status === 429 && wanted !== GROQ_SPARE) return xaiRequest(req, GROQ_SPARE);
     if (!(err instanceof ProviderError && err.modelMissing)) throw err;
     // Models come and go. Ask the API what this key can use, and carry on with that.
     const other = await availableModel(wanted);
@@ -272,6 +285,8 @@ async function callXai<T extends z.ZodType>(req: StructuredRequest<T>, status: P
     return xaiRequest(req, other);
   }
 }
+
+const GROQ_SPARE = "openai/gpt-oss-20b";
 
 /** Models found missing, and what is used instead (per server instance). */
 const replacement = new Map<string, string>();
@@ -371,7 +386,7 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
         body,
         signal: AbortSignal.timeout(req.speed === "fast" ? 90_000 : 180_000),
       });
-      if (res.status !== 429 && res.status < 500) break;
+      if ((res.status !== 429 || isGroq()) && res.status < 500) break; // Groq's limit is per minute: waiting a moment won't help
     } catch (err) {
       lastErr = err;
       res = null;
@@ -402,7 +417,7 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
     if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError(keyRejected(), 503);
     // xAI answers 403 when the account has no credits left as well as for a blocked key.
     if (res.status === 402 || res.status === 403) throw new ProviderError(`${isGroq() ? "Groq" : "Grok"} refused the request. The site owner needs to check the credits and permissions on the account.`, 503);
-    if (res.status === 429) throw new ProviderError("The AI provider is rate limiting requests. Wait a moment and retry.", 429);
+    if (res.status === 429) throw new ProviderError("The AI is busy right now. Try again in a minute.", 429);
     if (res.status === 404 || (res.status === 400 && /model/i.test(detail) && /not (found|exist|available)|invalid|unknown|access/i.test(detail)))
       throw Object.assign(new ProviderError(`The model "${model}" was not found. Set ${isGroq() ? "GROQ_MODEL" : "XAI_MODEL"} to a model your key can use.`, 502), { modelMissing: true });
     if (res.status === 400 || res.status === 422) throw new ProviderError(`The AI provider rejected the request${detail ? `: ${detail}` : "."}`, 502);
