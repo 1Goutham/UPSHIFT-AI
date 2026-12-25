@@ -33,7 +33,6 @@ export function soundtrack(cues, seconds) {
   };
   const env = (t, a, d) => (t < a ? t / a : Math.exp(-(t - a) / d));
   const sine = (f) => (t) => Math.sin(2 * Math.PI * f * t);
-  const square = (f) => (t) => (Math.sin(2 * Math.PI * f * t) > 0 ? 1 : -1);
 
   // one-pole filtered noise burst
   const burst = (start, dur, cutoff, gain, pan = 0, decay = 0.02) => {
@@ -64,39 +63,42 @@ export function soundtrack(cues, seconds) {
     }, 0, gain);
   };
 
-  const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1567.98, 1760];
+  // the bed: hundreds of small pins moving, so clusters of tiny dry taps rather than one sound
+  const pins = (start, count, spread, pan, gain, f = 3200) => {
+    for (let i = 0; i < count; i++) burst(start + noise() * spread, 0.02, f * (0.6 + noise() * 0.9), gain * (0.4 + noise() * 0.6), pan + (noise() - 0.5) * 0.5, 0.0025);
+  };
+  // struck wood/plastic: two short inharmonic partials over a click
+  const knock = (start, f, gain, pan = 0, d = 0.03) => { tone(start, f, 0.25, gain, pan, sine, 0.0008, d); tone(start, f * 2.76, 0.12, gain * 0.35, pan, sine, 0.0006, d * 0.4); burst(start, 0.02, 5200, gain * 0.8, pan, 0.003); };
+  const SCALE = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.25, 739.99, 880, 987.77, 1174.66, 1318.5, 1479.98, 1760, 1975.53];
   for (const c of cues) {
-    const t = c.t;
+    const t = c.t, v = c.v;
     switch (c.kind) {
-      case "blip": tone(t, 1760, 0.25, 0.22, 0, sine, 0.002, 0.06); tone(t + 0.06, 2637, 0.2, 0.1); break;
-      case "key": burst(t, 0.05, 3800, 0.35, ((c.v % 5) - 2) * 0.12, 0.008); tone(t, 1900 + (c.v % 3) * 140, 0.03, 0.04); break;
-      case "sweep": sweep(t, 0.5, 300, 2400, 0.18, -0.3); break;
-      case "mark": tone(t, 988, 0.12, 0.18, 0.2, square, 0.002, 0.03); tone(t + 0.07, 1319, 0.12, 0.14, 0.2, square, 0.002, 0.03); break;
-      case "pop": tone(t, [659.25, 783.99, 987.77, 1174.66][c.v], 0.3, 0.2, c.v % 2 ? 0.45 : -0.45, sine, 0.002, 0.09); break;
-      case "whooshLow": sweep(t, 0.8, 900, 120, 0.16); break;
-      case "whoosh": sweep(t, 0.75, 180, 1500, 0.2); break;
-      case "click": burst(t, 0.04, 6000, 0.5, 0.2, 0.004); tone(t, 2200, 0.03, 0.08, 0.2); break;
-      case "hinge": kick(t, 0.35, 220, 70); burst(t, 0.12, 900, 0.18, 0, 0.04); break;
-      case "chime": [1046.5, 1318.5, 1568].forEach((f, i) => tone(t + i * 0.05, f, 0.6, 0.11, 0.1 * i, sine, 0.004, 0.22)); break;
-      case "tick": tone(t, 2400 + c.v * 30, 0.05, 0.05, (c.v % 2) - 0.5, sine, 0.001, 0.015); break;
-      case "ding": tone(t, 1567.98, 0.7, 0.16, 0.3, sine, 0.003, 0.25); tone(t + 0.09, 2093, 0.7, 0.12, 0.3, sine, 0.003, 0.25); break;
-      case "beeps": [0, 0.07, 0.14].forEach((d, i) => tone(t + d, 1480 - i * 120, 0.06, 0.14, -0.2, square, 0.001, 0.02)); break;
-      case "windup": sweep(t, 0.22, 200, 900, 0.16, -0.4); break;
-      case "impact": kick(t, 1.0, 180, 36); burst(t, 0.35, 2600, 0.7, 0, 0.06); burst(t + 0.01, 0.6, 500, 0.35, 0, 0.18); break;
-      case "odo": burst(t, 0.03, 5200, 0.28, 0.35, 0.004); tone(t, 1250, 0.02, 0.05, 0.35); break;
-      case "confirm": tone(t, 1318.5, 0.18, 0.15, 0.4, square, 0.002, 0.05); tone(t + 0.09, 1975.5, 0.25, 0.12, 0.4, square, 0.002, 0.07); break;
-      case "arp": tone(t, PENTA[c.v], 0.22, 0.12, -0.6 + c.v * 0.13, square, 0.002, 0.07); tone(t, PENTA[c.v] / 2, 0.22, 0.08, -0.6 + c.v * 0.13, sine, 0.002, 0.09); break;
-      case "collapse": sweep(t, 0.45, 1600, 140, 0.2); break;
-      case "thump": kick(t, 0.6, 120, 45); break;
-      case "chord": [261.63, 329.63, 392, 493.88, 587.33, 783.99].forEach((f, i) => {
-        add(t + i * 0.012, seconds - t, (u) => {
-          const a = Math.min(1, u / 0.08) * Math.exp(-u / 1.6);
-          return (Math.sin(2 * Math.PI * f * u) + 0.3 * Math.sin(2 * Math.PI * f * 2.003 * u)) * a;
-        }, i % 2 ? 0.35 : -0.35, 0.07);
-      }); break;
-      case "kick": kick(t, 0.32); break;
-      case "hat": burst(t, 0.06, 9000, 0.12, 0.3, 0.012); break;
+      case "drone": for (const [f, p, g] of [[73.42, -0.3, 0.1], [73.9, 0.3, 0.1], [110, 0, 0.05], [146.83, 0.2, 0.03]]) add(0, seconds, (u) => Math.sin(2 * Math.PI * f * u) * Math.min(1, u / 1.5) * (0.75 + 0.25 * Math.sin(u * 0.9 + f)), p, g); break;
+      case "pin": knock(t, 587.33, 0.2); tone(t + 0.02, 1174.66, 0.9, 0.13, 0, sine, 0.01, 0.3); break;
+      case "pins": pins(t, 26, 0.09, -0.8 + v * 0.08, 0.34); knock(t + 0.03, 150 + (v % 4) * 14, 0.1, -0.8 + v * 0.08, 0.03); break;
+      case "mark": kick(t, 0.38, 170, 58); tone(t, 440, 0.6, 0.12, -0.3, sine, 0.004, 0.18); tone(t + 0.09, 659.25, 0.7, 0.12, -0.3, sine, 0.004, 0.22); break;
+      case "rise": sweep(t, 0.9, 90, 420, 0.2); pins(t, 90, 0.5, 0, 0.16, 2200); break;
+      case "fallaway": sweep(t, 0.7, 420, 80, 0.2); pins(t + 0.2, 80, 0.45, 0, 0.16, 2200); break;
+      case "lock": kick(t, 0.4, 150, 50); knock(t, 320, 0.2); break;
+      case "key": knock(t, v ? 210 : 340, 0.4, 0.1, 0.035); kick(t, v ? 0.45 : 0.2, 160, 60); knock(t + 0.1, v ? 420 : 520, 0.12, 0.1, 0.015); break;
+      case "flip": knock(t, 270, 0.24, 0.25, 0.03); break;
+      case "line": tone(t, SCALE[5 + v * 2], 0.7, 0.075, -0.4 + v * 0.2, sine, 0.006, 0.24); break;
+      case "ding": [880, 1318.5].forEach((f, i) => tone(t + i * 0.07, f, 1, 0.12, 0.25, sine, 0.003, 0.32)); break;
+      case "block": knock(t, 230 + ((v * 53) % 160), 0.26, -0.7 + (v % 7) * 0.23, 0.03); break;
+      case "wind": sweep(t, 0.4, 120, 700, 0.22, -0.4); break;
+      case "impact": kick(t, 1.3, 210, 34); kick(t + 0.005, 0.7, 90, 28); knock(t, 180, 0.7, -0.2, 0.06); burst(t, 0.4, 3200, 0.75, -0.1, 0.05); burst(t + 0.02, 0.9, 420, 0.5, 0, 0.28); [1244, 1873, 2690, 3911].forEach((f, i) => tone(t, f, 1.2, 0.055 / (i * 0.4 + 1), -0.1, sine, 0.001, 0.3)); break;
+      case "bar": knock(t, SCALE[v] / 2, 0.16, -0.7 + v * 0.1, 0.05); tone(t, SCALE[v], 0.5, 0.1, -0.7 + v * 0.1, sine, 0.003, 0.14); break;
+      case "letter": knock(t, 180 + v * 22, 0.18, -0.4 + v * 0.1, 0.035); break;
+      case "thump": kick(t, 0.95, 160, 40); burst(t, 0.2, 1200, 0.35, -0.4, 0.05); break;
+      case "chord": [146.83, 220, 293.66, 369.99, 440, 554.37, 880].forEach((f, i) => add(t + i * 0.014, seconds - t, (u) => (Math.sin(2 * Math.PI * f * u) + 0.25 * Math.sin(2 * Math.PI * f * 2.002 * u) * Math.exp(-u * 2)) * Math.min(1, u / 0.03) * Math.exp(-u / 1.5), i % 2 ? 0.4 : -0.4, 0.075)); break;
     }
+  }
+
+  // room: a short diffuse tail, so the dry hits sit in one space
+  for (const [B, taps] of [[L, [1499, 2473, 3907, 6113]], [R, [1723, 2791, 4297, 5689]]]) {
+    const wet = new Float32Array(n);
+    for (const d of taps) { let lp = 0; const y = new Float32Array(n); for (let i = d; i < n; i++) { lp += 0.32 * (y[i - d] - lp); y[i] = B[i - d] + lp * 0.74; wet[i] += y[i] * 0.25; } }
+    for (let i = 0; i < n; i++) B[i] += wet[i] * 0.22;
   }
 
   // gentle bus: soft-clip, fade in/out, peak at -1 dBFS

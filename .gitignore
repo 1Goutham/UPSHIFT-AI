@@ -11,3 +11,4 @@ coverage
 extension/dist-dev
 public/upshift-extension.zip
 demo/out
+demo/film.bundle.js

@@ -1,52 +1,54 @@
-// Renders demo/film.html frame by frame and encodes it with the soundtrack.
-//   node demo/render.mjs                 full film -> demo/upshift-demo.mp4
-//   node demo/render.mjs --stills 1,4.5  PNG stills -> demo/out/still-<t>.png (for review)
+// Renders the film frame by frame and encodes it with its soundtrack.
+//   node demo/render.mjs                  the film        -> demo/upshift-demo.mp4
+//   node demo/render.mjs --stills 1,4.5   review stills   -> demo/out/still-<t>.png
+//   SAMPLES=4 FPS=30 node demo/render.mjs --draft          -> demo/out/draft.mp4
+// Finished frames are kept in demo/out/frames, so an interrupted render resumes.
 import { chromium } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bundle } from "./build.mjs";
 import { soundtrack } from "./sound.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const FPS = Number(process.env.FPS || 60);
-const out = path.join(here, "out");
+const here = path.dirname(fileURLToPath(import.meta.url)), out = path.join(here, "out");
+const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1] ?? ""; };
+const FPS = Number(process.env.FPS || 60), SAMPLES = Number(process.env.SAMPLES || 8), WORKERS = Number(process.env.WORKERS || 2);
+const draft = arg("--draft") !== null;
 fs.mkdirSync(out, { recursive: true });
+await bundle();
 
-const browser = await chromium.launch({ executablePath: process.env.UPSHIFT_CHROMIUM_PATH || undefined, args: ["--disable-lcd-text", "--force-color-profile=srgb"] });
-const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-await page.goto("file://" + path.join(here, "film.html") + "?render", { waitUntil: "load" });
-await page.waitForFunction(() => window.ready === true);
-const dur = await page.evaluate(() => window.DUR);
-const frame = page.locator("#frame");
+async function open() {
+  const browser = await chromium.launch({ executablePath: process.env.UPSHIFT_CHROMIUM_PATH || undefined, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--force-color-profile=srgb", "--disable-lcd-text"] });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  page.on("pageerror", (e) => console.error("page:", e.message));
+  page.on("console", (m) => m.type() === "error" && console.error("page:", m.text().slice(0, 600)));
+  await page.goto(`file://${path.join(here, "film.html")}?render&samples=${SAMPLES}`);
+  await page.waitForFunction(() => window.ready === true, null, { timeout: 120_000 });
+  const shot = async (t, file) => { await page.evaluate((t) => window.film.render(t), t); fs.writeFileSync(file, await page.screenshot({ type: "png" })); };
+  return { browser, page, shot };
+}
 
-const stills = process.argv.indexOf("--stills");
-if (stills > 0) {
-  for (const t of process.argv[stills + 1].split(",").map(Number)) {
-    await page.evaluate((t) => window.render(t), t);
-    await frame.screenshot({ path: path.join(out, `still-${t.toFixed(2)}.png`) });
-  }
-  await browser.close();
+if (arg("--profile")) { const w = await open(); for (const t of arg("--profile").split(",").map(Number)) console.log(t, JSON.stringify(await w.page.evaluate((t) => window.film.profile(t), t))); await w.browser.close(); process.exit(0); }
+const stills = arg("--stills");
+if (stills) {
+  const w = await open();
+  for (const t of stills.split(",").map(Number)) { const a = Date.now(); await w.shot(t, path.join(out, `still-${t.toFixed(2)}.png`)); console.log(t, `${Date.now() - a} ms`); }
+  await w.browser.close();
   process.exit(0);
 }
 
-const cues = await page.evaluate(() => window.CUES);
-const wav = path.join(out, "soundtrack.wav");
-fs.writeFileSync(wav, soundtrack(cues, dur + 0.6));
-
-const mp4 = path.join(here, "upshift-demo.mp4");
-const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-", "-i", wav,
-  "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-pix_fmt", "yuv420p", "-tune", "animation",
-  "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", mp4], { stdio: ["pipe", "inherit", "inherit"] });
-const total = Math.round((dur + 0.6) * FPS);
-const t0 = Date.now();
-for (let f = 0; f < total; f++) {
-  await page.evaluate((t) => window.render(t), f / FPS);
-  const buf = await frame.screenshot({ type: "png" });
-  if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
-  if (f % 60 === 0) process.stdout.write(`\rframe ${f}/${total}  ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+const frames = path.join(out, draft ? "draft" : "frames"); fs.mkdirSync(frames, { recursive: true });
+const first = await open(), { dur, cues } = await first.page.evaluate(() => ({ dur: window.film.dur, cues: window.film.cues }));
+const total = Math.round(dur * FPS), t0 = Date.now(); let next = 0, done = 0;
+const name = (f) => path.join(frames, `${String(f).padStart(5, "0")}.png`);
+async function work(w) {
+  while (next < total) { const f = next++; if (!fs.existsSync(name(f))) { await w.shot(f / FPS, name(f) + ".tmp"); fs.renameSync(name(f) + ".tmp", name(f)); } if (++done % 30 === 0) console.log(`frame ${done}/${total}  ${((Date.now() - t0) / 1000).toFixed(0)}s`); }
+  await w.browser.close();
 }
-ff.stdin.end();
-await new Promise((r) => ff.on("close", r));
-await browser.close();
-console.log(`\nwrote ${path.relative(process.cwd(), mp4)}`);
+await Promise.all([work(first), ...Array.from({ length: WORKERS - 1 }, () => open().then(work))]);
+const wav = path.join(out, "soundtrack.wav"), mp4 = draft ? path.join(out, "draft.mp4") : path.join(here, "upshift-demo.mp4");
+fs.writeFileSync(wav, soundtrack(cues, dur));
+const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(frames, "%05d.png"), "-i", wav, "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709", "-c:a", "aac", "-b:a", "224k", "-movflags", "+faststart", mp4], { stdio: "inherit" });
+if (r.status) process.exit(r.status);
+console.log(`wrote ${path.relative(process.cwd(), mp4)}`);
