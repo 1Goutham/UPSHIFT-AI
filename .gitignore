@@ -10,3 +10,4 @@ test-results
 coverage
 extension/dist-dev
 public/upshift-extension.zip
+demo/out
