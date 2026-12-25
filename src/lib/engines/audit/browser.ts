@@ -83,14 +83,14 @@ export async function runBrowser(url: string): Promise<BrowserRun> {
     return { ...empty, reason: "playwright-core is not installed." };
   }
 
-  let browser: import("playwright-core").Browser;
+  let options: Awaited<ReturnType<typeof launchOptions>>;
   try {
-    browser = await chromium.launch({ ...(await launchOptions()), headless: true, timeout: 30_000 });
+    options = await launchOptions();
   } catch (err) {
     return { ...empty, reason: `No usable Chromium found (${(err as Error).message.split("\n")[0]}). Set UPSHIFT_CHROMIUM_PATH.` };
   }
 
-  const run: BrowserRun = { ...empty, available: true };
+  const run: BrowserRun = { ...empty, available: true, viewports: [], consoleErrors: [], pageErrors: [], failedRequests: [], blockedRequests: [] };
   const hostCache = new Map<string, Promise<boolean>>();
   const hostAllowed = (host: string) => {
     if (!hostCache.has(host))
@@ -104,84 +104,103 @@ export async function runBrowser(url: string): Promise<BrowserRun> {
     return hostCache.get(host)!;
   };
 
-  try {
-    for (const vp of VIEWPORTS) {
-      const context = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-        isMobile: vp.isMobile,
-        hasTouch: vp.isMobile,
-        deviceScaleFactor: 1,
-        acceptDownloads: false,
-        serviceWorkers: "block",
-        bypassCSP: true,
-        userAgent: vp.isMobile
-          ? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 UPSHIFT-Auditor"
-          : "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 UPSHIFT-Auditor",
-      });
-      await context.route("**/*", async (route) => {
-        const reqUrl = route.request().url();
-        if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:")) return route.continue();
-        let parsed: URL;
-        try {
-          parsed = new URL(reqUrl);
-        } catch {
-          return route.abort();
-        }
-        if (!["http:", "https:"].includes(parsed.protocol) || !(await hostAllowed(parsed.hostname))) {
-          if (vp.name === "desktop") run.blockedRequests.push(reqUrl.slice(0, 160));
-          return route.abort("blockedbyclient");
-        }
-        return route.continue();
-      });
-      const page = await context.newPage();
-      if (vp.name === "desktop") {
-        page.on("console", (msg) => {
-          if (msg.type() === "error") run.consoleErrors.push(msg.text().slice(0, 300));
-        });
-        page.on("pageerror", (err) => run.pageErrors.push(err.message.slice(0, 300)));
-        page.on("requestfailed", (req) => {
-          const f = req.failure()?.errorText ?? "failed";
-          if (!f.includes("BLOCKED_BY_CLIENT")) run.failedRequests.push(`${req.method()} ${req.url().slice(0, 160)} (${f})`);
-        });
-        page.on("response", (res) => {
-          if (res.status() >= 400) run.failedRequests.push(`${res.request().method()} ${res.url().slice(0, 160)} -> ${res.status()}`);
-        });
-      }
-      const started = Date.now();
+  let failure = "";
+  // One browser per pass. The serverless build runs as a single process, where
+  // closing one context takes the whole browser down with it.
+  for (const vp of VIEWPORTS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let browser: import("playwright-core").Browser | undefined;
       try {
-        await page.goto(url, { waitUntil: "load", timeout: 25_000 });
-        await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+        const args = attempt === 0 ? options.args : options.args.filter((a) => a !== "--single-process");
+        browser = await chromium.launch({ ...options, args, headless: true, timeout: 30_000 });
+        await visit(browser, vp);
+        break;
       } catch (err) {
-        await context.close();
-        run.pageErrors.push(`Navigation failed at ${vp.width}px: ${(err as Error).message.split("\n")[0]}`);
-        continue;
+        failure = (err as Error).message.split("\n")[0].slice(0, 200);
+        console.error(`[audit] ${vp.name} pass, attempt ${attempt + 1}:`, failure);
+        // Start the retry clean, so nothing is reported twice.
+        run.viewports = run.viewports.filter((v) => v.name !== vp.name);
+        if (vp.name === "desktop") Object.assign(run, { consoleErrors: [], failedRequests: [], blockedRequests: [], pageErrors: run.pageErrors.filter((e) => e.includes("at 390px")) });
+      } finally {
+        await browser?.close().catch(() => {});
       }
-      const loadMs = Date.now() - started;
-      const metrics = await page
-        .evaluate(() => ({
-          overflow: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-          height: document.documentElement.scrollHeight,
-          text: document.body?.innerText ?? "",
-        }))
-        .catch(() => ({ overflow: 0, height: vp.height, text: "" }));
-      // Full page, capped so very long pages stay a reasonable size.
-      const shotHeight = Math.min(Math.max(metrics.height, vp.height), MAX_SHOT_HEIGHT);
-      const screenshot = await page
-        .screenshot({ type: "jpeg", quality: 72, fullPage: true, clip: { x: 0, y: 0, width: vp.width, height: shotHeight }, timeout: 15_000 })
-        .catch(() => undefined);
-      run.viewports.push({ name: vp.name, width: vp.width, height: vp.height, overflowPx: metrics.overflow, loadMs, screenshot: screenshot ? Buffer.from(screenshot) : undefined });
-      if (vp.name === "desktop") {
-        run.renderedText = metrics.text.slice(0, 30_000);
-        run.axe = await runAxe(page);
-      } else {
-        run.mobileMenu = await checkMobileMenu(page);
-      }
-      await context.close();
     }
-  } finally {
-    await browser.close().catch(() => {});
   }
+  // The page itself failing to load is a finding; the browser failing is not.
+  if (!run.viewports.length && !run.pageErrors.length) return { ...empty, reason: `The browser could not run (${failure}).` };
   return run;
+
+  async function visit(browser: import("playwright-core").Browser, vp: (typeof VIEWPORTS)[number]) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      isMobile: vp.isMobile,
+      hasTouch: vp.isMobile,
+      deviceScaleFactor: 1,
+      acceptDownloads: false,
+      serviceWorkers: "block",
+      bypassCSP: true,
+      userAgent: vp.isMobile
+        ? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 UPSHIFT-Auditor"
+        : "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 UPSHIFT-Auditor",
+    });
+    await context.route("**/*", async (route) => {
+      const reqUrl = route.request().url();
+      if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:")) return route.continue();
+      let parsed: URL;
+      try {
+        parsed = new URL(reqUrl);
+      } catch {
+        return route.abort();
+      }
+      if (!["http:", "https:"].includes(parsed.protocol) || !(await hostAllowed(parsed.hostname))) {
+        if (vp.name === "desktop") run.blockedRequests.push(reqUrl.slice(0, 160));
+        return route.abort("blockedbyclient");
+      }
+      return route.continue();
+    });
+    const page = await context.newPage();
+    if (vp.name === "desktop") {
+      page.on("console", (msg) => {
+        if (msg.type() === "error") run.consoleErrors.push(msg.text().slice(0, 300));
+      });
+      page.on("pageerror", (err) => run.pageErrors.push(err.message.slice(0, 300)));
+      page.on("requestfailed", (req) => {
+        const f = req.failure()?.errorText ?? "failed";
+        if (!f.includes("BLOCKED_BY_CLIENT")) run.failedRequests.push(`${req.method()} ${req.url().slice(0, 160)} (${f})`);
+      });
+      page.on("response", (res) => {
+        if (res.status() >= 400) run.failedRequests.push(`${res.request().method()} ${res.url().slice(0, 160)} -> ${res.status()}`);
+      });
+    }
+    const started = Date.now();
+    try {
+      await page.goto(url, { waitUntil: "load", timeout: 25_000 });
+      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+    } catch (err) {
+      run.pageErrors.push(`Navigation failed at ${vp.width}px: ${(err as Error).message.split("\n")[0]}`);
+      return;
+    }
+    const loadMs = Date.now() - started;
+    const metrics = await page
+      .evaluate(() => ({
+        overflow: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+        height: document.documentElement.scrollHeight,
+        text: document.body?.innerText ?? "",
+      }))
+      .catch(() => ({ overflow: 0, height: vp.height, text: "" }));
+    // Full page, capped so very long pages stay a reasonable size.
+    const shotHeight = Math.min(Math.max(metrics.height, vp.height), MAX_SHOT_HEIGHT);
+    const screenshot = await page
+      .screenshot({ type: "jpeg", quality: 72, fullPage: true, clip: { x: 0, y: 0, width: vp.width, height: shotHeight }, timeout: 15_000 })
+      .catch(() => undefined);
+    run.viewports.push({ name: vp.name, width: vp.width, height: vp.height, overflowPx: metrics.overflow, loadMs, screenshot: screenshot ? Buffer.from(screenshot) : undefined });
+    if (vp.name === "desktop") {
+      run.renderedText = metrics.text.slice(0, 30_000);
+      run.axe = await runAxe(page);
+    } else {
+      run.mobileMenu = await checkMobileMenu(page);
+    }
+  }
 }
 
 async function runAxe(page: import("playwright-core").Page): Promise<BrowserRun["axe"]> {

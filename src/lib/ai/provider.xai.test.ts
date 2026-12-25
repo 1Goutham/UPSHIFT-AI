@@ -87,7 +87,7 @@ describe("xAI provider (stubbed HTTP)", () => {
     reply = () => ({ ...completion('{"n":'), json: { ...completion("").json, choices: [{ finish_reason: "length", message: { content: '{"n":' } }] } });
     await expect(generateStructured(req)).rejects.toThrow(/out of output space/);
     reply = () => ({ status: 401, json: { error: "bad key" } });
-    await expect(generateStructured(req)).rejects.toThrow(/rejected the configured API key/);
+    await expect(generateStructured(req)).rejects.toThrow(/rejected this server's API key/);
     reply = () => ({ status: 404, json: { error: "model not found" } });
     await expect(generateStructured(req)).rejects.toThrow(/XAI_MODEL/);
     reply = () => completion(JSON.stringify({ n: "nope" }));

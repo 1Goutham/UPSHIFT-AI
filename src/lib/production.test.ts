@@ -75,3 +75,34 @@ describe("Grok models", () => {
     expect(calls.map((c) => c.model ?? c.url)).toEqual(["grok-9", "/models", "grok-5"]);
   });
 });
+
+describe("API key", () => {
+  it("accepts a key pasted with quotes, spaces or a Bearer prefix", async () => {
+    const { cleanKey } = await import("@/lib/ai/provider");
+    for (const raw of ["xai-abc", ' "xai-abc" ', "Bearer xai-abc", "'xai-abc'\n"]) expect(cleanKey(raw)).toBe("xai-abc");
+  });
+});
+
+// The packed Chromium only exists for Linux on x64, which is what Vercel runs.
+describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("browser checks on serverless", () => {
+  it("completes both passes with the browser Vercel uses", async () => {
+    const http = await import("node:http");
+    const site = http.createServer((_q, r) => r.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><html lang="en"><title>T</title><body><h1>Hello</h1><script>nope()</script></body></html>'));
+    await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+    const saved = { ...process.env };
+    Object.assign(process.env, { UPSHIFT_CHROMIUM: "sparticuz", UPSHIFT_ALLOW_PRIVATE_URLS: "true", AWS_LAMBDA_JS_RUNTIME: "nodejs22.x" });
+    delete process.env.UPSHIFT_CHROMIUM_PATH;
+    try {
+      const { runBrowser } = await import("@/lib/engines/audit/browser");
+      const run = await runBrowser(`http://127.0.0.1:${(site.address() as { port: number }).port}/`);
+      expect(run.reason).toBeUndefined();
+      expect(run.viewports.map((v) => v.name)).toEqual(["mobile", "desktop"]);
+      expect(run.viewports.every((v) => (v.screenshot?.length ?? 0) > 1000)).toBe(true);
+      expect(run.pageErrors.join()).toContain("nope");
+      expect(run.renderedText).toContain("Hello");
+    } finally {
+      process.env = saved;
+      site.close();
+    }
+  }, 90_000);
+});

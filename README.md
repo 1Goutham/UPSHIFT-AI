@@ -22,12 +22,6 @@ Same request, fewer tokens. `src/lib/tokens/` is shared by the web app and the e
 - **Compress more** (`POST /api/tokens/compress`): a fast model rewrites tersely. Its version is used only if it is shorter than the local pass, and it goes through the same check. The response says whose version it is.
 - **Workload** (`/app/tokens`, `GET /api/tokens/stats`): tokens saved this month, compressions, average saving, tokens added by refining, a 30-day chart, a per-tool breakdown, and Upshift's own model use. Stored as counts only (`token_events`); prompt text is never stored for this.
 
-## Deploying
-
-Push to Vercel with two variables: `DATABASE_URL` (a Neon connection string works as copied) and `XAI_API_KEY`. Uploads and screenshots go in the database until you connect a Blob store. `/api/health` says what is wrong if something is.
-
-`npm run test:prod` sweeps every page of the **production build** on desktop and phone sizes, signed out and in; set `DATABASE_URL` to run it against real PostgreSQL. The other browser suites use the dev server.
-
 ## Browser extension
 
 `extension/` holds a Manifest V3 extension: vanilla TypeScript bundled with esbuild, and UI in a closed Shadow DOM.
@@ -130,9 +124,9 @@ Migrations in `./drizzle` are applied automatically on first request. After chan
 
 1. Import the repo in Vercel.
 2. **Storage → Neon**: or paste Neon's *pooled* connection string as `DATABASE_URL`. Tables are created on first request.
-3. **Storage → Blob**: connect a store; `BLOB_READ_WRITE_TOKEN` is added for you. Uploads and screenshots are stored privately and served only through authenticated routes.
+3. Optional, **Storage → Blob**: connect a store and `BLOB_READ_WRITE_TOKEN` is added for you. Without one, uploads and screenshots are kept in the database. Private either way, served only through authenticated routes.
 4. Set `XAI_API_KEY` (and optionally `XAI_MODEL`).
-5. Deploy, then open `/api/health`: it reports database, model and storage status.
+5. Deploy, then open `/api/health`: it reports database, model key and storage status, and says what is wrong if something is.
 
 Browser checks use the bundled `@sparticuz/chromium` on Vercel; audit routes allow up to 300 s (`maxDuration`). Rate limits are stored in Postgres, so they hold across instances.
 
@@ -142,7 +136,9 @@ Browser checks use the bundled `@sparticuz/chromium` on Vercel; audit routes all
 npm test                     # unit + persistence (PGlite) + stubbed provider tests
 TEST_DATABASE_URL=postgres://… npm test   # also runs the persistence suite on real PostgreSQL
 UPSHIFT_CHROMIUM_PATH=… UPSHIFT_CHROMIUM_NO_SANDBOX=true npm run test:e2e   # full journey in a real browser, desktop + mobile
-npm run typecheck && npm run lint && npm run build
+npm run test:e2e:ext         # the real extension in Chromium
+npm run build && npm run test:prod   # every page of the production build (set DATABASE_URL for real PostgreSQL)
+npm run typecheck && npm run lint
 ```
 
 The e2e suite runs the whole loop through the UI with no AI provider: sign-up → project → brief → accept → structured prompt → URL audit of a deliberately flawed page (with a real browser) → correction prompt → v2 → compare (shows improvements) → human review → history → reopen. It also covers content-based upload validation and cross-account isolation.

@@ -91,7 +91,7 @@ export function providerStatus(): ProviderStatus {
   const provider = selectedProvider();
   const model =
     (provider === "xai" ? process.env.XAI_MODEL : process.env.UPSHIFT_MODEL) || process.env.UPSHIFT_MODEL || DEFAULT_MODEL[provider];
-  const configured = Boolean(provider === "xai" ? process.env.XAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+  const configured = Boolean(provider === "xai" ? cleanKey(process.env.XAI_API_KEY) : process.env.ANTHROPIC_API_KEY);
   const main = provider === "xai" ? currentXai(model) : model;
   return {
     configured,
@@ -260,11 +260,35 @@ async function callXai<T extends z.ZodType>(req: StructuredRequest<T>, status: P
 
 /** Models found missing, and what is used instead (per server instance). */
 const replacement = new Map<string, string>();
+/** A pasted key often brings quotes, spaces or a "Bearer " along. */
+export const cleanKey = (raw: string | undefined) => (raw ?? "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim();
+const xaiKey = () => cleanKey(process.env.XAI_API_KEY);
+const KEY_REJECTED = "Grok rejected this server's API key. The site owner needs to set a new XAI_API_KEY.";
+
+/** Does the key work? Lists models, which costs nothing. Cached for a minute. */
+let checked: { at: number; value: ProviderHealth } | null = null;
+export type ProviderHealth = "ok" | "not configured" | "key rejected" | "no credits or permission" | "unreachable" | "unchecked";
+export async function providerHealth(): Promise<ProviderHealth> {
+  const p = providerStatus();
+  if (!p.configured) return "not configured";
+  if (p.provider !== "xai") return "unchecked";
+  if (checked && Date.now() - checked.at < 60_000) return checked.value;
+  let value: ProviderHealth;
+  try {
+    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${xaiKey()}` }, signal: AbortSignal.timeout(6000) });
+    const text = res.ok ? "" : (await res.text()).slice(0, 500);
+    value = res.ok || res.status === 404 ? "ok" : res.status === 401 || /api key/i.test(text) ? "key rejected" : res.status === 402 || res.status === 403 ? "no credits or permission" : "unreachable";
+  } catch {
+    value = "unreachable";
+  }
+  checked = { at: Date.now(), value };
+  return value;
+}
 const xaiBase = () => (process.env.XAI_API_BASE || "https://api.x.ai/v1").replace(/\/$/, "");
 
 async function availableModel(missing: string): Promise<string | null> {
   try {
-    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${process.env.XAI_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
+    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${xaiKey()}` }, signal: AbortSignal.timeout(10_000) });
     const body = (await res.json()) as { data?: { id?: unknown }[] };
     const version = (m: string) => Number(/^grok-(\d+(?:\.\d+)?)/.exec(m)?.[1] ?? 0);
     const ids = (body.data ?? [])
@@ -309,7 +333,7 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
     try {
       res = await doFetch(`${base}/chat/completions`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${process.env.XAI_API_KEY}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${xaiKey()}` },
         body,
         signal: AbortSignal.timeout(req.speed === "fast" ? 90_000 : 180_000),
       });
@@ -332,9 +356,9 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
       noEffort.add(model);
       return xaiRequest(req, model);
     }
-    if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError("The AI provider rejected the configured API key.", 503);
+    if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError(KEY_REJECTED, 503);
     // xAI answers 403 when the account has no credits left as well as for a blocked key.
-    if (res.status === 402 || res.status === 403) throw new ProviderError(`The AI provider refused the request. Check the API key's credits and permissions${detail ? `: ${detail}` : "."}`, 503);
+    if (res.status === 402 || res.status === 403) throw new ProviderError("Grok refused the request. The site owner needs to check the credits and permissions on the xAI account.", 503);
     if (res.status === 429) throw new ProviderError("The AI provider is rate limiting requests. Wait a moment and retry.", 429);
     if (res.status === 404 || (res.status === 400 && /model/i.test(detail) && /not (found|exist|available)|invalid|unknown|access/i.test(detail)))
       throw Object.assign(new ProviderError(`The model "${model}" was not found. Set XAI_MODEL to a model your key can use.`, 502), { modelMissing: true });

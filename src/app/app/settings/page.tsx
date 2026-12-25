@@ -2,7 +2,7 @@ import Link from "next/link";
 import { desc, eq, gte, and } from "drizzle-orm";
 import { currentUser } from "@/lib/auth/session";
 import { getDb, schema, dbDriver } from "@/lib/db";
-import { hasPricing, providerStatus } from "@/lib/ai/provider";
+import { hasPricing, providerHealth, providerStatus } from "@/lib/ai/provider";
 import { DeleteAccount } from "@/components/delete-account";
 import { ChangePassword } from "@/components/change-password";
 import { Page } from "@/components/page";
@@ -34,8 +34,10 @@ export default async function SettingsPage() {
   }
   const total = [...byOp.values()].reduce((s, r) => s + r.cost, 0);
 
+  const health = await providerHealth();
+  const working = health === "ok" || health === "unchecked";
   const rows: [string, string, boolean | null][] = [
-    ["AI provider", p.configured ? `${p.label}, ${p.model}` : "Not configured", p.configured],
+    ["AI provider", p.configured ? `${p.label}, ${p.model}${working ? "" : `: ${health}`}` : "Not configured", p.configured && working],
     ...(p.provider === "anthropic" ? ([["Refusal fallback", p.fallbacks ? "Server-side fallback enabled" : "Off", null]] as [string, string, boolean | null][]) : []),
     ["Database", dbDriver() === "postgres" ? "PostgreSQL" : "Embedded (single instance)", dbDriver() === "postgres"],
     ["Browser checks", process.env.UPSHIFT_BROWSER === "off" ? "Off" : "Headless Chromium", process.env.UPSHIFT_BROWSER !== "off"],
@@ -123,9 +125,20 @@ export default async function SettingsPage() {
             </div>
           ))}
         </dl>
-        {!p.configured ? (
-          <p className="mt-3 text-xs leading-relaxed text-ink-3">
-            Set <code className="font-mono text-ink-2">XAI_API_KEY</code> on the server to enable model features.
+        {!p.configured || !working ? (
+          <p className="mt-3 text-sm leading-relaxed text-ink-2">
+            {!p.configured
+              ? "Refining, Compress more and AI review are off until a key is set."
+              : health === "key rejected"
+                ? "Refining, Compress more and AI review can't run: xAI rejected this server's key."
+                : health === "unreachable"
+                  ? "xAI didn't answer just now. Refining may fail until it does."
+                  : "Refining, Compress more and AI review can't run: the xAI account has no credits or lacks permission."}{" "}
+            {health === "unreachable" ? null : (
+              <>
+                Check it at <code className="font-mono">console.x.ai</code>, set <code className="font-mono">XAI_API_KEY</code> in Vercel, then redeploy.
+              </>
+            )}
           </p>
         ) : null}
       </section>
