@@ -49,6 +49,6 @@ async function work(w) {
 await Promise.all([work(first), ...Array.from({ length: WORKERS - 1 }, () => open().then(work))]);
 const wav = path.join(out, "soundtrack.wav"), mp4 = draft ? path.join(out, "draft.mp4") : path.join(here, "upshift-demo.mp4");
 fs.writeFileSync(wav, soundtrack(cues, dur));
-const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(frames, "%05d.png"), "-i", wav, "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709", "-c:a", "aac", "-b:a", "224k", "-movflags", "+faststart", mp4], { stdio: "inherit" });
+const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(frames, "%05d.png"), "-i", wav, "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-maxrate", "18M", "-bufsize", "27M", "-profile:v", "high", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709", "-c:a", "aac", "-b:a", "224k", "-movflags", "+faststart", mp4], { stdio: "inherit" });
 if (r.status) process.exit(r.status);
 console.log(`wrote ${path.relative(process.cwd(), mp4)}`);
