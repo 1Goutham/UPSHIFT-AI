@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb, dbDriver } from "@/lib/db";
-import { providerHealth, providerStatus } from "@/lib/ai/provider";
+import { configuredKeyKind, providerHealth, providerStatus } from "@/lib/ai/provider";
 import { storageBackend } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function GET() {
   const body = {
     status: db === "ok" ? "ok" : "degraded",
     db: { driver: dbDriver(), status: db, error: dbError },
-    model: { provider: p.provider, configured: p.configured, model: p.model, status: model },
+    model: { provider: p.provider, configured: p.configured, model: p.model, status: model, keyKind: p.provider === "xai" && p.configured ? configuredKeyKind() : undefined },
     storage: storageBackend(),
     ms: Date.now() - started,
   };

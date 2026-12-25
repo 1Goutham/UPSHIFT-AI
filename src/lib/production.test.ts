@@ -77,6 +77,10 @@ describe("Grok models", () => {
 });
 
 describe("API key", () => {
+  it("tells a Groq key from a Grok one", async () => {
+    const { keyKind } = await import("@/lib/ai/provider");
+    expect(["xai-1", "gsk_1", "sk-ant-1", "sk-1", "zzz"].map(keyKind)).toEqual(["xai", "groq", "anthropic", "openai", "unknown"]);
+  });
   it("accepts a key pasted with quotes, spaces or a Bearer prefix", async () => {
     const { cleanKey } = await import("@/lib/ai/provider");
     for (const raw of ["xai-abc", ' "xai-abc" ', "Bearer xai-abc", "'xai-abc'\n"]) expect(cleanKey(raw)).toBe("xai-abc");

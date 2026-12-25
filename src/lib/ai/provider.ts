@@ -265,6 +265,17 @@ export const cleanKey = (raw: string | undefined) => (raw ?? "").trim().replace(
 const xaiKey = () => cleanKey(process.env.XAI_API_KEY);
 const KEY_REJECTED = "Grok rejected this server's API key. The site owner needs to set a new XAI_API_KEY.";
 
+/** Whose key this looks like, from its public prefix. Grok (xAI) and Groq are easy to mix up. */
+export type KeyKind = "xai" | "groq" | "openai" | "anthropic" | "unknown";
+export function keyKind(key: string): KeyKind {
+  if (key.startsWith("xai-")) return "xai";
+  if (key.startsWith("gsk_")) return "groq";
+  if (key.startsWith("sk-ant-")) return "anthropic";
+  if (key.startsWith("sk-")) return "openai";
+  return "unknown";
+}
+export const configuredKeyKind = () => keyKind(xaiKey());
+
 /** Does the key work? Lists models, which costs nothing. Cached for a minute. */
 let checked: { at: number; value: ProviderHealth } | null = null;
 export type ProviderHealth = "ok" | "not configured" | "key rejected" | "no credits or permission" | "unreachable" | "unchecked";
