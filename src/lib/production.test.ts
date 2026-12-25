@@ -81,6 +81,35 @@ describe("API key", () => {
     const { keyKind } = await import("@/lib/ai/provider");
     expect(["xai-1", "gsk_1", "sk-ant-1", "sk-1", "zzz"].map(keyKind)).toEqual(["xai", "groq", "anthropic", "openai", "unknown"]);
   });
+  it("runs on Groq when given a Groq key, and adapts to what its models accept", async () => {
+    const saved = { ...process.env };
+    delete process.env.ANTHROPIC_API_KEY;
+    Object.assign(process.env, { XAI_API_KEY: "gsk_test", XAI_MODEL: "grok-4.3" });
+    const { __setProviderFetchForTests, generateStructured, providerStatus } = await import("@/lib/ai/provider");
+    const { getDb, schema } = await import("@/lib/db");
+    const [u] = await (await getDb()).insert(schema.users).values({ email: `g-${Math.random()}@x.test`, name: "g", passwordHash: "x" }).returning();
+    const seen: { url: string; stream: boolean; format: string; effort: string; content: string }[] = [];
+    __setProviderFetchForTests(async (url, init) => {
+      const b = JSON.parse(String(init?.body));
+      seen.push({ url: String(url), stream: !!b.stream, format: b.response_format.type, effort: b.reasoning_effort, content: b.messages[1].content });
+      const no = (m: string) => new Response(JSON.stringify({ error: { message: m } }), { status: 400 });
+      if (b.stream) return no("response_format json_schema does not support streaming");
+      if (b.response_format.type === "json_schema") return no("Failed to validate JSON");
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: '{"a":"x"}' } }] }), { status: 200 });
+    });
+    try {
+      expect(providerStatus()).toMatchObject({ provider: "groq", model: "openai/gpt-oss-120b", vision: false });
+      const r = await generateStructured({ operation: "t", system: "s", userId: u.id, speed: "fast", schema: z.object({ a: z.string() }), onText: () => {}, content: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] });
+      expect(r.data).toEqual({ a: "x" });
+    } finally {
+      __setProviderFetchForTests(undefined);
+      process.env = saved;
+    }
+    expect(seen.map((c) => [c.stream, c.format])).toEqual([[true, "json_schema"], [false, "json_schema"], [false, "json_object"]]);
+    expect(seen[0].url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(seen[0].effort).toBe("low");
+    expect(seen[0].content).toContain("1 image was left out");
+  });
   it("accepts a key pasted with quotes, spaces or a Bearer prefix", async () => {
     const { cleanKey } = await import("@/lib/ai/provider");
     for (const raw of ["xai-abc", ' "xai-abc" ', "Bearer xai-abc", "'xai-abc'\n"]) expect(cleanKey(raw)).toBe("xai-abc");

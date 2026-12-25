@@ -15,6 +15,9 @@ import { getDb, schema } from "@/lib/db";
  * Two providers implement the same contract:
  *  - "anthropic": Claude via the official SDK (ANTHROPIC_API_KEY)
  *  - "xai":       Grok via xAI's OpenAI-compatible chat completions (XAI_API_KEY)
+ *  - "groq":      open models hosted by Groq, same API shape (GROQ_API_KEY, or a
+ *                 Groq key in XAI_API_KEY: the names are easy to mix up, so the
+ *                 key itself decides)
  * UPSHIFT_PROVIDER picks one explicitly; otherwise whichever key is set is
  * used (Anthropic first if both are).
  */
@@ -36,7 +39,7 @@ export class ProviderError extends Error {
   }
 }
 
-export type ProviderId = "anthropic" | "xai";
+export type ProviderId = "anthropic" | "xai" | "groq";
 
 export type ProviderStatus = {
   configured: boolean;
@@ -46,9 +49,11 @@ export type ProviderStatus = {
   /** Model for speed: "fast" calls (xAI only; Anthropic uses `model` with low effort). */
   fastModel: string;
   fallbacks: boolean;
+  /** Can it look at screenshots and reference images? */
+  vision: boolean;
 };
 
-const DEFAULT_MODEL: Record<ProviderId, string> = { anthropic: "claude-opus-5-5", xai: "grok-4.3" };
+const DEFAULT_MODEL: Record<ProviderId, string> = { anthropic: "claude-opus-5-5", xai: "grok-4.3", groq: "openai/gpt-oss-120b" };
 // xAI retired these families in May 2026 and redirects them to grok-4.3. Asking
 // for it by name lets us choose the reasoning effort instead of inheriting one.
 const RETIRED_XAI = /^grok-(2|3|4-0709|4-fast|4-1-fast|4\.1-fast|code-fast|beta)/;
@@ -79,27 +84,27 @@ function pricing(model: string): [number, number] | null {
 }
 export const hasPricing = (model: string) => pricing(model) !== null;
 
+const compatKey = () => cleanKey(process.env.XAI_API_KEY) || cleanKey(process.env.GROQ_API_KEY);
+
 function selectedProvider(): ProviderId {
   const explicit = process.env.UPSHIFT_PROVIDER?.toLowerCase();
-  if (explicit === "xai" || explicit === "grok") return "xai";
   if (explicit === "anthropic" || explicit === "claude") return "anthropic";
-  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
-  return "xai";
+  if (explicit !== "xai" && explicit !== "grok" && explicit !== "groq" && process.env.ANTHROPIC_API_KEY) return "anthropic";
+  return keyKind(compatKey()) === "groq" ? "groq" : "xai";
 }
 
 export function providerStatus(): ProviderStatus {
   const provider = selectedProvider();
-  const model =
-    (provider === "xai" ? process.env.XAI_MODEL : process.env.UPSHIFT_MODEL) || process.env.UPSHIFT_MODEL || DEFAULT_MODEL[provider];
-  const configured = Boolean(provider === "xai" ? cleanKey(process.env.XAI_API_KEY) : process.env.ANTHROPIC_API_KEY);
-  const main = provider === "xai" ? currentXai(model) : model;
+  const set = { anthropic: process.env.UPSHIFT_MODEL, xai: process.env.XAI_MODEL || process.env.UPSHIFT_MODEL, groq: process.env.GROQ_MODEL }[provider];
+  const model = provider === "xai" ? currentXai(set || DEFAULT_MODEL.xai) : set || DEFAULT_MODEL[provider];
   return {
-    configured,
+    configured: Boolean(provider === "anthropic" ? process.env.ANTHROPIC_API_KEY : compatKey()),
     provider,
-    label: provider === "xai" ? "xAI" : "Anthropic",
-    model: main,
-    fastModel: provider === "xai" && process.env.XAI_FAST_MODEL ? currentXai(process.env.XAI_FAST_MODEL) : main,
+    label: { anthropic: "Anthropic", xai: "xAI", groq: "Groq" }[provider],
+    model,
+    fastModel: provider === "xai" && process.env.XAI_FAST_MODEL ? currentXai(process.env.XAI_FAST_MODEL) : model,
     fallbacks: provider === "anthropic" && FALLBACK_MODELS.has(model) && process.env.UPSHIFT_FALLBACKS !== "off",
+    vision: provider !== "groq",
   };
 }
 
@@ -162,7 +167,7 @@ export async function generateStructured<T extends z.ZodType>(req: StructuredReq
   let usage = { model: status.model, inputTokens: 0, outputTokens: 0 };
 
   try {
-    const res = status.provider === "xai" ? await callXai(req, status) : await callAnthropic(req, status);
+    const res = status.provider === "anthropic" ? await callAnthropic(req, status) : await callXai(req, status);
     usage = { model: res.model, inputTokens: res.inputTokens, outputTokens: res.outputTokens };
     let raw: unknown;
     try {
@@ -218,7 +223,7 @@ async function callAnthropic<T extends z.ZodType>(req: StructuredRequest<T>, sta
 }
 
 /* ------------------------------------------------------------------ */
-/*  xAI (Grok): OpenAI-compatible chat completions + json_schema        */
+/*  xAI (Grok) and Groq: OpenAI-style chat completions + json_schema    */
 /* ------------------------------------------------------------------ */
 
 type XaiResponse = {
@@ -236,6 +241,16 @@ function toXaiContent(blocks: ContentBlock[]) {
       parts.push({ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}`, detail: "high" } });
   }
   return parts;
+}
+
+const noStream = new Set<string>();
+const noSchema = new Set<string>();
+
+/** For models that can't see: text only, and say what was left out so nothing is judged blind. */
+function textOnly(blocks: ContentBlock[]) {
+  const images = blocks.filter((b) => b.type === "image").length;
+  const text = blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n\n");
+  return images ? `${text}\n\n(${images} image${images === 1 ? " was" : "s were"} left out: you cannot see images. Do not judge anything visual; use "cannot_determine" for it.)` : text;
 }
 
 function jsonSchemaFor(schema: z.ZodType) {
@@ -262,8 +277,8 @@ async function callXai<T extends z.ZodType>(req: StructuredRequest<T>, status: P
 const replacement = new Map<string, string>();
 /** A pasted key often brings quotes, spaces or a "Bearer " along. */
 export const cleanKey = (raw: string | undefined) => (raw ?? "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim();
-const xaiKey = () => cleanKey(process.env.XAI_API_KEY);
-const KEY_REJECTED = "Grok rejected this server's API key. The site owner needs to set a new XAI_API_KEY.";
+const isGroq = () => providerStatus().provider === "groq";
+const keyRejected = () => `${isGroq() ? "Groq" : "Grok"} rejected this server's API key. The site owner needs to set a new one.`;
 
 /** Whose key this looks like, from its public prefix. Grok (xAI) and Groq are easy to mix up. */
 export type KeyKind = "xai" | "groq" | "openai" | "anthropic" | "unknown";
@@ -274,7 +289,6 @@ export function keyKind(key: string): KeyKind {
   if (key.startsWith("sk-")) return "openai";
   return "unknown";
 }
-export const configuredKeyKind = () => keyKind(xaiKey());
 
 /** Does the key work? Lists models, which costs nothing. Cached for a minute. */
 let checked: { at: number; value: ProviderHealth } | null = null;
@@ -282,11 +296,11 @@ export type ProviderHealth = "ok" | "not configured" | "key rejected" | "no cred
 export async function providerHealth(): Promise<ProviderHealth> {
   const p = providerStatus();
   if (!p.configured) return "not configured";
-  if (p.provider !== "xai") return "unchecked";
+  if (p.provider === "anthropic") return "unchecked";
   if (checked && Date.now() - checked.at < 60_000) return checked.value;
   let value: ProviderHealth;
   try {
-    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${xaiKey()}` }, signal: AbortSignal.timeout(6000) });
+    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${compatKey()}` }, signal: AbortSignal.timeout(6000) });
     const text = res.ok ? "" : (await res.text()).slice(0, 500);
     value = res.ok || res.status === 404 ? "ok" : res.status === 401 || /api key/i.test(text) ? "key rejected" : res.status === 402 || res.status === 403 ? "no credits or permission" : "unreachable";
   } catch {
@@ -295,12 +309,17 @@ export async function providerHealth(): Promise<ProviderHealth> {
   checked = { at: Date.now(), value };
   return value;
 }
-const xaiBase = () => (process.env.XAI_API_BASE || "https://api.x.ai/v1").replace(/\/$/, "");
+const xaiBase = () => (process.env.XAI_API_BASE || (isGroq() ? "https://api.groq.com/openai/v1" : "https://api.x.ai/v1")).replace(/\/$/, "");
 
 async function availableModel(missing: string): Promise<string | null> {
   try {
-    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${xaiKey()}` }, signal: AbortSignal.timeout(10_000) });
+    const res = await (testFetch ?? fetch)(`${xaiBase()}/models`, { headers: { authorization: `Bearer ${compatKey()}` }, signal: AbortSignal.timeout(10_000) });
     const body = (await res.json()) as { data?: { id?: unknown }[] };
+    if (isGroq()) {
+      const ids = (body.data ?? []).map((m) => m.id).filter((m): m is string => typeof m === "string" && m !== missing);
+      // Best first; any other general text model as a last resort.
+      return [/gpt-oss-120b$/, /gpt-oss-20b$/, /llama-?\d.*70b/, /qwen|kimi|llama/].map((re) => ids.find((m) => re.test(m) && !/guard|safeguard|whisper|tts/.test(m))).find(Boolean) ?? null;
+    }
     const version = (m: string) => Number(/^grok-(\d+(?:\.\d+)?)/.exec(m)?.[1] ?? 0);
     const ids = (body.data ?? [])
       .map((m) => m.id)
@@ -315,23 +334,27 @@ async function availableModel(missing: string): Promise<string | null> {
 // Models that turn out not to accept the setting are remembered and asked without it.
 const noEffort = new Set<string>();
 const effortFor = (req: { speed?: "fast"; effort?: string }, model: string) =>
+  /gpt-oss/.test(model) && !noEffort.has(model) ? (req.speed === "fast" || req.effort !== "high" ? "low" : "medium") :
   /^grok-4\.([3-9]|\d\d)/.test(model) && !/reasoning/.test(model) && !noEffort.has(model) ? (req.speed === "fast" ? "none" : req.effort === "high" ? "high" : "low") : undefined;
 
 async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model: string): Promise<RawResult> {
   const base = xaiBase();
   const effort = effortFor(req, model);
-  const stream = Boolean(req.onText);
+  const stream = Boolean(req.onText) && !noStream.has(model);
+  const loose = noSchema.has(model);
+  // Groq counts the output allowance against a per-minute limit, so ask only for what is needed.
+  const maxTokens = isGroq() ? Math.min(req.maxTokens ?? 4000, 4000) : (req.maxTokens ?? 16000);
   const body = JSON.stringify({
     model,
     messages: [
-      { role: "system", content: req.system },
-      { role: "user", content: toXaiContent(req.content) },
+      { role: "system", content: loose ? `${req.system}\n\nAnswer with one JSON object that follows this JSON Schema exactly, and nothing else:\n${JSON.stringify(jsonSchemaFor(req.schema))}` : req.system },
+      { role: "user", content: isGroq() ? textOnly(req.content) : toXaiContent(req.content) },
     ],
-    response_format: {
+    response_format: loose ? { type: "json_object" } : {
       type: "json_schema",
       json_schema: { name: req.operation.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64), strict: true, schema: jsonSchemaFor(req.schema) },
     },
-    max_completion_tokens: req.maxTokens ?? 16000,
+    max_completion_tokens: maxTokens,
     ...(effort ? { reasoning_effort: effort } : {}),
     ...(stream ? { stream: true } : {}),
   });
@@ -344,7 +367,7 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
     try {
       res = await doFetch(`${base}/chat/completions`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${xaiKey()}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${compatKey()}` },
         body,
         signal: AbortSignal.timeout(req.speed === "fast" ? 90_000 : 180_000),
       });
@@ -367,12 +390,21 @@ async function xaiRequest<T extends z.ZodType>(req: StructuredRequest<T>, model:
       noEffort.add(model);
       return xaiRequest(req, model);
     }
-    if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError(KEY_REJECTED, 503);
+    if (stream && res.status === 400 && /stream/i.test(detail)) {
+      noStream.add(model); // some models can't stream a schema-bound answer; it arrives in one piece instead
+      return xaiRequest(req, model);
+    }
+    if (!loose && res.status === 400 && /json_?schema|response_format|validate json|structured/i.test(detail)) {
+      noSchema.add(model); // describe the schema in the prompt instead; the answer is validated by us either way
+      return xaiRequest(req, model);
+    }
+    if (res.status === 413 || (res.status === 429 && /too large/i.test(detail))) throw new ProviderError("That's more text than the AI account's plan allows in one go. Try something shorter.", 413);
+    if (res.status === 401 || (res.status === 400 && /api key/i.test(detail))) throw new ProviderError(keyRejected(), 503);
     // xAI answers 403 when the account has no credits left as well as for a blocked key.
-    if (res.status === 402 || res.status === 403) throw new ProviderError("Grok refused the request. The site owner needs to check the credits and permissions on the xAI account.", 503);
+    if (res.status === 402 || res.status === 403) throw new ProviderError(`${isGroq() ? "Groq" : "Grok"} refused the request. The site owner needs to check the credits and permissions on the account.`, 503);
     if (res.status === 429) throw new ProviderError("The AI provider is rate limiting requests. Wait a moment and retry.", 429);
     if (res.status === 404 || (res.status === 400 && /model/i.test(detail) && /not (found|exist|available)|invalid|unknown|access/i.test(detail)))
-      throw Object.assign(new ProviderError(`The model "${model}" was not found. Set XAI_MODEL to a model your key can use.`, 502), { modelMissing: true });
+      throw Object.assign(new ProviderError(`The model "${model}" was not found. Set ${isGroq() ? "GROQ_MODEL" : "XAI_MODEL"} to a model your key can use.`, 502), { modelMissing: true });
     if (res.status === 400 || res.status === 422) throw new ProviderError(`The AI provider rejected the request${detail ? `: ${detail}` : "."}`, 502);
     throw new ProviderError(`The AI provider returned an error (${res.status}).`, 502);
   }

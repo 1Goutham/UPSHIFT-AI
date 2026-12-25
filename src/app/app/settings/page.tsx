@@ -130,13 +130,13 @@ export default async function SettingsPage() {
             {!p.configured
               ? "Refining, Compress more and AI review are off until a key is set."
               : health === "key rejected"
-                ? "Refining, Compress more and AI review can't run: xAI rejected this server's key."
+                ? `Refining, Compress more and AI review can't run: ${p.label} rejected this server's key.`
                 : health === "unreachable"
-                  ? "xAI didn't answer just now. Refining may fail until it does."
-                  : "Refining, Compress more and AI review can't run: the xAI account has no credits or lacks permission."}{" "}
+                  ? `${p.label} didn't answer just now. Refining may fail until it does.`
+                  : "Refining, Compress more and AI review can't run: the AI account has no credits or lacks permission."}{" "}
             {health === "unreachable" ? null : (
               <>
-                Check it at <code className="font-mono">console.x.ai</code>, set <code className="font-mono">XAI_API_KEY</code> in Vercel, then redeploy.
+                Check it at <code className="font-mono">{p.provider === "groq" ? "console.groq.com" : "console.x.ai"}</code>, set <code className="font-mono">XAI_API_KEY</code> in Vercel, then redeploy.
               </>
             )}
           </p>

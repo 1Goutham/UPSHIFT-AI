@@ -206,7 +206,11 @@ async function evaluate(userId: string, goal: string, contentType: string, artif
   const pending = reqs.filter((r) => !settled.has(r.id));
   const provider = providerStatus();
   let modelError = "";
-  if (provider.configured && (pending.length || modelContent.length)) {
+  const blind = provider.configured && !provider.vision && modelContent.some((b) => b.type === "image");
+  if (blind) limitations.push(`${provider.label}'s model can't see images, so the look of the page was not reviewed by AI. Automated checks and screenshots are unaffected.`);
+  // An uploaded image is nothing but what it looks like: there is nothing for a text model to review.
+  const canReview = provider.configured && !(blind && artifact.kind === "image");
+  if (canReview && (pending.length || modelContent.length)) {
     const reviewed = await generateStructured({
       operation: "audit.evaluate",
       userId,
@@ -252,7 +256,7 @@ async function evaluate(userId: string, goal: string, contentType: string, artif
       id: "model",
       label: "Model review",
       ran: false,
-      note: provider.configured ? "Nothing left to review." : "No AI provider configured. Requirements without an automated check are marked 'not tested'; you can mark them yourself.",
+      note: provider.configured && !canReview ? "This AI model can't see images." : provider.configured ? "Nothing left to review." : "No AI provider configured. Requirements without an automated check are marked 'not tested'; you can mark them yourself.",
     });
   }
 

@@ -111,6 +111,7 @@ With no configuration, the app uses an embedded Postgres (PGlite under `.data/`)
 
 | Variable | Effect |
 |---|---|
+| `GROQ_API_KEY` | Groq (not Grok; keys start with `gsk_`), running `openai/gpt-oss-120b`. Also accepted in `XAI_API_KEY`. Text only: screenshots are not reviewed by AI. |
 | `XAI_API_KEY` | Grok (xAI). Enables model-drafted briefs, prompt rewrite and refine, and model review of outputs (incl. screenshots). Server-side only. `XAI_MODEL` defaults to `grok-4.3`; retired names are mapped to it, and if a model disappears the app picks one the key can use. |
 | `ANTHROPIC_API_KEY` | Claude, as an alternative to Grok. `UPSHIFT_MODEL` defaults to `claude-opus-5-5`. If both keys are set Claude is used, unless `UPSHIFT_PROVIDER=xai`. |
 | `XAI_PRICE_INPUT`, `XAI_PRICE_OUTPUT` | Optional USD per million tokens, used only for Settings cost estimates. Without them Grok usage shows tokens and "—" for cost. |
